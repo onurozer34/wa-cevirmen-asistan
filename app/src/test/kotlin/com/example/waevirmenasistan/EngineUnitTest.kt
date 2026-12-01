@@ -200,4 +200,25 @@ class EngineUnitTest {
         assertTrue(defaults.businessContext.contains("35€"))
         assertFalse(defaults.businessContext.contains("75€"))
     }
+
+    @Test
+    fun `direct translate only prompt isolates custom text without blending draft or context`() {
+        val engine = com.example.waevirmenasistan.engine.LlmApiEngine()
+        val settings = AppSettings(apiKey = "AIzaSyTestKey123")
+        val sys = engine.buildSystemPrompt(settings, targetLang = "fr", directTranslateOnly = true)
+        val usr = engine.buildUserPrompt(
+            messageText = "Old customer msg",
+            customerName = "Claire",
+            chatContext = listOf(com.example.waevirmenasistan.engine.ChatTurn(false, "Context msg")),
+            instruction = "Saat 17:00 uygundur, sizi bekliyoruz.",
+            currentReplyForeign = "Previous draft reply",
+            currentReplyTurkish = "Önceki taslak",
+            targetLang = "fr",
+            directTranslateOnly = true
+        )
+        assertTrue(sys.contains("Fransızca"))
+        assertTrue(usr.contains("Saat 17:00 uygundur, sizi bekliyoruz."))
+        assertFalse(usr.contains("Previous draft reply"))
+        assertFalse(usr.contains("Context msg"))
+    }
 }

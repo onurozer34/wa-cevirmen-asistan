@@ -51,6 +51,25 @@ class TranslationCoordinator(
         )
     }
 
+    fun translateOnlyCustomText(
+        settings: AppSettings,
+        textToTranslate: String,
+        targetLang: String
+    ): TranslationOutcome {
+        require(settings.hasApiKey()) {
+            "API anahtarı girilmemiş. Lütfen uygulamadan API anahtarınızı kaydedin."
+        }
+        return llmEngine.runTurn(
+            settings = settings,
+            messageText = textToTranslate,
+            customerName = "",
+            chatContext = emptyList(),
+            instruction = textToTranslate,
+            targetLang = targetLang,
+            directTranslateOnly = true
+        )
+    }
+
     private fun ensureWebsiteKnowledge(
         settings: AppSettings,
         onSettingsRefreshed: ((AppSettings) -> Unit)?

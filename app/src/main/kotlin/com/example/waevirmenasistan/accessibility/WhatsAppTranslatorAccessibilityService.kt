@@ -97,6 +97,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             context = this,
             onTranslateRequested = { msg, bounds -> handleTranslate(msg, bounds) },
             onInstructionSubmitted = { inst -> handleInstruction(inst) },
+            onDirectTranslateSubmitted = { customText -> handleDirectTranslateOnly(customText) },
             onInsertReplyRequested = { reply -> writeReplyToWhatsApp(reply) },
             onOpenPanelRequested = { handleOpenTopPanel() }
         )
@@ -387,6 +388,50 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                     if (!isWhatsAppForeground) return@post
                     overlay.updateStatus(
                         message = e.message ?: "API talimat işlerken hata oluştu.",
+                        isError = true
+                    )
+                }
+            }
+        }
+    }
+
+    private fun handleDirectTranslateOnly(customText: String) {
+        val settings = settingsRepo.load()
+        val targetLang = activeDetectedLang.ifBlank { "en" }
+
+        overlay.showLoading("Yalnızca yazdığınız metin çevriliyor...")
+
+        executor.execute {
+            try {
+                val rawOutcome = coordinator.translateOnlyCustomText(
+                    settings = settings,
+                    textToTranslate = customText,
+                    targetLang = targetLang
+                )
+                mainHandler.post {
+                    if (!isWhatsAppForeground) return@post
+                    activeForeignReply = rawOutcome.replyInCustomerLanguage
+                    activeReplyTurkish = rawOutcome.replyTurkishMeaning.ifBlank { customText }
+
+                    val preservedLeft = activeTurkishTranslation.ifBlank {
+                        "Doğrudan çeviri modu — yalnızca yazdığınız cümle çevrildi."
+                    }
+                    val displayOutcome = rawOutcome.copy(
+                        detectedLang = targetLang,
+                        turkishTranslation = preservedLeft,
+                        replyTurkishMeaning = activeReplyTurkish
+                    )
+                    overlay.showResult(
+                        outcome = displayOutcome,
+                        statusMsg = "Sadece yazdığınız metin çevrildi — aktarmak için aşağı oka basın.",
+                        clearInstructionInput = true
+                    )
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    if (!isWhatsAppForeground) return@post
+                    overlay.updateStatus(
+                        message = e.message ?: "Doğrudan çeviri sırasında hata oluştu.",
                         isError = true
                     )
                 }

@@ -53,12 +53,13 @@ class LlmApiEngine {
         instruction: String? = null,
         currentReplyForeign: String? = null,
         currentReplyTurkish: String? = null,
-        targetLang: String? = null
+        targetLang: String? = null,
+        directTranslateOnly: Boolean = false
     ): TranslationOutcome {
         val key = settings.apiKey.trim()
         require(key.isNotEmpty()) { "API anahtarı bulunamadı." }
 
-        val systemInstruction = buildSystemPrompt(settings)
+        val systemInstruction = buildSystemPrompt(settings, targetLang = targetLang, directTranslateOnly = directTranslateOnly)
         val userPrompt = buildUserPrompt(
             messageText = messageText,
             customerName = customerName,
@@ -66,7 +67,8 @@ class LlmApiEngine {
             instruction = instruction,
             currentReplyForeign = currentReplyForeign,
             currentReplyTurkish = currentReplyTurkish,
-            targetLang = targetLang
+            targetLang = targetLang,
+            directTranslateOnly = directTranslateOnly
         )
 
         return if (settings.provider == AiProvider.GEMINI) {
@@ -76,7 +78,25 @@ class LlmApiEngine {
         }
     }
 
-    private fun buildSystemPrompt(settings: AppSettings): String {
+    internal fun buildSystemPrompt(
+        settings: AppSettings,
+        targetLang: String? = null,
+        directTranslateOnly: Boolean = false
+    ): String {
+        if (directTranslateOnly) {
+            val langCode = targetLang?.trim().orEmpty().ifEmpty { "en" }
+            val langName = LanguageMap.getNameTr(langCode)
+            return buildString {
+                appendLine("Sen hassas bir çok dilli çevirmensin.")
+                appendLine("Görevin YALNIZCA kullanıcının verdiği cümleyi $langName ($langCode) diline doğal, akıcı ve WhatsApp mesajı olarak göndermeye hazır şekilde birebir çevirmektir.")
+                appendLine("Kurallar:")
+                appendLine("- Önceki mesajlarla, eski taslaklarla veya işletme metinleriyle ASLA birleştirme, cümle ekleme veya çıkarma yapma.")
+                appendLine("- detectedLang alanına '$langCode', languageNameTr alanına '$langName' yaz.")
+                appendLine("- replyInCustomerLanguage alanına YALNIZCA kullanıcının verdiği cümlenin $langName dilindeki doğrudan çevirisini yaz.")
+                appendLine("- replyTurkishMeaning alanına bu çevirinin net Türkçe karşılığını, turkishTranslation alanına kullanıcının orijinal metnini yaz.")
+                appendLine("- Sadece geçerli JSON döndür.")
+            }
+        }
         val bizLines = buildList {
             if (settings.businessName.isNotBlank()) add("İşletme Adı: ${settings.businessName.trim()}")
             if (settings.businessContext.isNotBlank()) add("İşletme/Hizmet Bilgileri: ${settings.businessContext.trim()}")
@@ -107,15 +127,25 @@ class LlmApiEngine {
         }
     }
 
-    private fun buildUserPrompt(
+    internal fun buildUserPrompt(
         messageText: String,
         customerName: String,
         chatContext: List<ChatTurn>,
         instruction: String?,
         currentReplyForeign: String?,
         currentReplyTurkish: String?,
-        targetLang: String?
+        targetLang: String?,
+        directTranslateOnly: Boolean = false
     ): String {
+        if (directTranslateOnly) {
+            val langCode = targetLang?.trim().orEmpty().ifEmpty { "en" }
+            val langName = LanguageMap.getNameTr(langCode)
+            return buildString {
+                appendLine("Hedef Dil: $langName ($langCode)")
+                appendLine("DOĞRUDAN ÇEVRİLECEK METİN (YALNIZCA BUNU ÇEVİR, BAŞKA BİR ŞEYLE BİRLEŞTİRME):")
+                appendLine("\"\"\"${instruction.orEmpty().ifBlank { messageText }}\"\"\"")
+            }
+        }
         return buildString {
             if (customerName.isNotBlank()) appendLine("Müşteri Adı: $customerName")
             if (chatContext.isNotEmpty()) {

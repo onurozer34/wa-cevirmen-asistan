@@ -27,6 +27,7 @@ class OverlayController(
     private val context: Context,
     private val onTranslateRequested: (String, Rect?) -> Unit,
     private val onInstructionSubmitted: (String) -> Unit,
+    private val onDirectTranslateSubmitted: (String) -> Unit,
     private val onInsertReplyRequested: (String) -> Unit,
     private val onOpenPanelRequested: () -> Unit
 ) {
@@ -242,8 +243,10 @@ class OverlayController(
         statusView.setTextColor(Color.parseColor("#69416F"))
         statusView.text = statusMsg
         statusView.visibility = View.VISIBLE
-        v.findViewById<TextView>(R.id.txtApplyLabel).text = "Hazırlanıyor"
+        v.findViewById<TextView>(R.id.txtApplyLabel).text = "Hazırlanıyor..."
         v.findViewById<View>(R.id.btnApplyInstruction).isEnabled = false
+        v.findViewById<TextView>(R.id.txtTranslateOnlyLabel).text = "Çevriliyor..."
+        v.findViewById<View>(R.id.btnTranslateOnly).isEnabled = false
     }
 
     fun showResult(
@@ -277,8 +280,7 @@ class OverlayController(
         if (clearInstructionInput) {
             v.findViewById<EditText>(R.id.edtInstruction).setText("")
         }
-        v.findViewById<TextView>(R.id.txtApplyLabel).text = "Uygula"
-        v.findViewById<View>(R.id.btnApplyInstruction).isEnabled = true
+        resetActionButtons(v)
 
         val statusView = v.findViewById<TextView>(R.id.txtStatusLine)
         if (!statusMsg.isNullOrBlank()) {
@@ -293,8 +295,7 @@ class OverlayController(
     fun updateStatus(message: String, isError: Boolean = true) {
         openOrUpdateTopPanel()
         val v = topPanelView ?: return
-        v.findViewById<TextView>(R.id.txtApplyLabel).text = "Uygula"
-        v.findViewById<View>(R.id.btnApplyInstruction).isEnabled = true
+        resetActionButtons(v)
         val statusView = v.findViewById<TextView>(R.id.txtStatusLine)
         statusView.setTextColor(Color.parseColor(if (isError) "#B42318" else "#69416F"))
         statusView.text = message
@@ -310,6 +311,7 @@ class OverlayController(
 
         val edt = view.findViewById<EditText>(R.id.edtInstruction)
         val btnApply = view.findViewById<LinearLayout>(R.id.btnApplyInstruction)
+        val btnTranslateOnly = view.findViewById<LinearLayout>(R.id.btnTranslateOnly)
         val btnMin = view.findViewById<ImageButton>(R.id.btnMinimize)
         val btnClose = view.findViewById<ImageButton>(R.id.btnClose)
         val body = view.findViewById<View>(R.id.panelBody)
@@ -419,12 +421,24 @@ class OverlayController(
             setInputFocusable(false)
             if (txt.isNotEmpty()) {
                 onInstructionSubmitted(txt)
+            } else {
+                updateStatus("Önce güncelleme talimatı yazın.", isError = true)
+            }
+        }
+
+        val submitDirectTranslate = {
+            val txt = edt.text?.toString()?.trim().orEmpty()
+            setInputFocusable(false)
+            if (txt.isNotEmpty()) {
+                onDirectTranslateSubmitted(txt)
+            } else {
+                updateStatus("Önce doğrudan çevrilecek metni yazın.", isError = true)
             }
         }
 
         edt.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                submitInstruction()
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_SEND) {
+                setInputFocusable(false)
                 true
             } else {
                 false
@@ -432,6 +446,7 @@ class OverlayController(
         }
 
         btnApply.setOnClickListener { submitInstruction() }
+        btnTranslateOnly.setOnClickListener { submitDirectTranslate() }
 
         btnMin.setOnClickListener {
             isMinimized = !isMinimized
@@ -453,6 +468,13 @@ class OverlayController(
                 updateStatus("Önce bir mesaj çevirin veya cevap hazırlayın.", isError = true)
             }
         }
+    }
+
+    private fun resetActionButtons(v: View) {
+        v.findViewById<TextView>(R.id.txtApplyLabel).text = "Güncellemeyi Uygula"
+        v.findViewById<View>(R.id.btnApplyInstruction).isEnabled = true
+        v.findViewById<TextView>(R.id.txtTranslateOnlyLabel).text = "Sadece Bunu Çevir"
+        v.findViewById<View>(R.id.btnTranslateOnly).isEnabled = true
     }
 
     private fun setInputFocusable(focusable: Boolean) {
