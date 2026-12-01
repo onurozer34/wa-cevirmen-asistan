@@ -102,12 +102,18 @@ class OverlayController(
         launcherView = null
     }
 
-    fun showFloatTranslateButton(messageText: String, targetBounds: Rect?) {
+    fun showFloatTranslateButton(
+        messageText: String,
+        targetBounds: Rect?,
+        buttonLabel: String = "Çeviri",
+        autoHideMs: Long = 12_000L
+    ) {
         pendingTranslateText = messageText
         pendingTranslateBounds = targetBounds
         hideFloatTranslateButton()
 
         val view = LayoutInflater.from(context).inflate(R.layout.overlay_float_button, null)
+        view.findViewById<TextView>(R.id.txtFloatBtnLabel)?.text = buttonLabel
         view.setOnClickListener {
             hideFloatTranslateButton()
             if (pendingTranslateText.isNotBlank()) {
@@ -157,7 +163,9 @@ class OverlayController(
             windowManager.addView(view, params)
             floatBtnView = view
             mainHandler.removeCallbacks(autoHideFloatRunnable)
-            mainHandler.postDelayed(autoHideFloatRunnable, 12_000L)
+            if (autoHideMs > 0L) {
+                mainHandler.postDelayed(autoHideFloatRunnable, autoHideMs)
+            }
         }
     }
 

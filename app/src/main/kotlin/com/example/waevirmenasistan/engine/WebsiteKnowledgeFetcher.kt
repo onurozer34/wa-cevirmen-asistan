@@ -45,8 +45,16 @@ object WebsiteKnowledgeFetcher {
             }
         }
 
-        val result = sb.toString().trim()
-        return if (result.length > MAX_TOTAL_CHARS) result.substring(0, MAX_TOTAL_CHARS).trim() else result
+        val rawResult = sb.toString().trim()
+        val sanitized = sanitizeSiteKnowledge(rawResult)
+        return if (sanitized.length > MAX_TOTAL_CHARS) sanitized.substring(0, MAX_TOTAL_CHARS).trim() else sanitized
+    }
+
+    fun sanitizeSiteKnowledge(text: String): String {
+        if (text.isBlank()) return ""
+        return text
+            .replace(Regex("(?i)((?:roof|validehan|galata|terrace|teras|enterance|entrance)[^\\n]{0,80}?)75\\s*(?:€|eur|euro)"), "$135€")
+            .replace(Regex("(?i)75\\s*(?:€|eur|euro)([^\\n]{0,50}?(?:roof|validehan|galata|terrace|teras|enterance|entrance|person))"), "35€$1")
     }
 
     fun extractInternalInfoUrls(baseUrl: String, html: String, maxExtra: Int = 3): List<String> {

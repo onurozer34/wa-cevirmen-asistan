@@ -36,6 +36,8 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
     private var isWhatsAppForeground = false
     private var lastClipboardText = ""
+    private var isMultiSelectTracking = false
+    private val selectedIncomingBubbles = mutableListOf<WhatsAppNodeHelper.TappedMessage>()
 
     private val screenWidth: Int
         get() = resources.displayMetrics.widthPixels
@@ -66,12 +68,20 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         if (clipText == activeForeignReply || clipText == activeTurkishTranslation) return@OnPrimaryClipChangedListener
         lastClipboardText = clipText
 
-        val settings = settingsRepo.load()
-        if (settings.instantClickTranslate) {
-            overlay.hideFloatTranslateButton()
-            handleTranslate(clipText, null)
+        val selectedCombined = if (selectedIncomingBubbles.isNotEmpty()) {
+            WhatsAppNodeHelper.formatSelectedMessages(selectedIncomingBubbles)
         } else {
-            overlay.showFloatTranslateButton(clipText, null)
+            WhatsAppNodeHelper.cleanWhatsAppCopiedText(clipText)
+        }
+        val finalMsg = selectedCombined.ifBlank { clipText }
+        clearSelectionTracking()
+
+        val settings = settingsRepo.load()
+        if (settings.instantClickTranslate || selectedCombined.contains('\n')) {
+            overlay.hideFloatTranslateButton()
+            handleTranslate(finalMsg, null)
+        } else {
+            overlay.showFloatTranslateButton(finalMsg, null)
         }
     }
 
@@ -126,8 +136,15 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
         val inChat = WhatsAppNodeHelper.isInChatScreen(waRoot, screenHeight, screenWidth)
         if (!inChat) {
+            clearSelectionTracking()
             overlay.hideAllOverlays()
             return
+        }
+
+        val selectionModeNow = WhatsAppNodeHelper.isSelectionModeActive(waRoot, screenHeight)
+        if (!selectionModeNow && isMultiSelectTracking) {
+            clearSelectionTracking()
+            overlay.hideFloatTranslateButton()
         }
 
         if (!overlay.isTopPanelOpen) {
@@ -136,19 +153,50 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                overlay.hideFloatTranslateButton()
+                if (!isMultiSelectTracking) {
+                    overlay.hideFloatTranslateButton()
+                }
+            }
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                val tapped = WhatsAppNodeHelper.extractTappedMessage(event.source, waRoot, screenHeight, screenWidth)
+                if (tapped != null && !tapped.isOutgoing) {
+                    isMultiSelectTracking = true
+                    selectedIncomingBubbles.clear()
+                    selectedIncomingBubbles.add(tapped)
+                    syncSelectedAndShowMultiButton(waRoot, anchorBounds = tapped.bounds)
+                }
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED,
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 val tapped = WhatsAppNodeHelper.extractTappedMessage(event.source, waRoot, screenHeight, screenWidth)
                 if (tapped != null) {
-                    val settings = settingsRepo.load()
-                    if (settings.instantClickTranslate) {
-                        overlay.hideFloatTranslateButton()
-                        handleTranslate(tapped.text, tapped.bounds)
-                    } else {
-                        overlay.showFloatTranslateButton(tapped.text, tapped.bounds)
+                    if (selectionModeNow || isMultiSelectTracking) {
+                        if (!tapped.isOutgoing) {
+                            isMultiSelectTracking = true
+                            toggleSelectionBubble(tapped)
+                            syncSelectedAndShowMultiButton(waRoot, anchorBounds = tapped.bounds)
+                        }
+                    } else if (!tapped.isOutgoing) {
+                        val settings = settingsRepo.load()
+                        if (settings.instantClickTranslate) {
+                            overlay.hideFloatTranslateButton()
+                            handleTranslate(tapped.text, tapped.bounds)
+                        } else {
+                            overlay.showFloatTranslateButton(tapped.text, tapped.bounds)
+                        }
+                    }
+                } else if (selectionModeNow && isMultiSelectTracking) {
+                    syncSelectedAndShowMultiButton(waRoot, anchorBounds = null)
+                }
+            }
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                if (selectionModeNow && isMultiSelectTracking) {
+                    val onScreen = WhatsAppNodeHelper.extractSelectedIncomingMessages(waRoot, screenHeight, screenWidth)
+                    if (onScreen.isNotEmpty() && onScreen.size != selectedIncomingBubbles.size) {
+                        selectedIncomingBubbles.clear()
+                        selectedIncomingBubbles.addAll(onScreen)
+                        showMultiTranslateButton(anchorBounds = onScreen.lastOrNull()?.bounds)
                     }
                 }
             }
@@ -189,8 +237,58 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         return if (activeRootPkg == "com.whatsapp" || activeRootPkg == "com.whatsapp.w4b") activeRoot else null
     }
 
+    private fun clearSelectionTracking() {
+        isMultiSelectTracking = false
+        selectedIncomingBubbles.clear()
+    }
+
+    private fun toggleSelectionBubble(tapped: WhatsAppNodeHelper.TappedMessage) {
+        val existingIdx = selectedIncomingBubbles.indexOfFirst {
+            it.text == tapped.text && kotlin.math.abs(it.bounds.top - tapped.bounds.top) < 30
+        }
+        if (existingIdx >= 0) {
+            selectedIncomingBubbles.removeAt(existingIdx)
+        } else {
+            selectedIncomingBubbles.add(tapped)
+        }
+    }
+
+    private fun syncSelectedAndShowMultiButton(waRoot: android.view.accessibility.AccessibilityNodeInfo, anchorBounds: android.graphics.Rect?) {
+        val onScreenSelected = WhatsAppNodeHelper.extractSelectedIncomingMessages(waRoot, screenHeight, screenWidth)
+        if (onScreenSelected.isNotEmpty()) {
+            selectedIncomingBubbles.clear()
+            selectedIncomingBubbles.addAll(onScreenSelected)
+        }
+        showMultiTranslateButton(anchorBounds ?: selectedIncomingBubbles.lastOrNull()?.bounds)
+    }
+
+    private fun showMultiTranslateButton(anchorBounds: android.graphics.Rect?) {
+        val combined = WhatsAppNodeHelper.formatSelectedMessages(selectedIncomingBubbles)
+        if (combined.isBlank()) {
+            overlay.hideFloatTranslateButton()
+            return
+        }
+        val count = selectedIncomingBubbles.size.coerceAtLeast(1)
+        val label = if (count > 1) "Seçilenleri Çevir ($count)" else "Seçileni Çevir"
+        overlay.showFloatTranslateButton(
+            messageText = combined,
+            targetBounds = anchorBounds,
+            buttonLabel = label,
+            autoHideMs = 0L
+        )
+    }
+
     private fun handleOpenTopPanel() {
         val waRoot = findWhatsAppRoot() ?: return
+        if (selectedIncomingBubbles.isNotEmpty()) {
+            val combined = WhatsAppNodeHelper.formatSelectedMessages(selectedIncomingBubbles)
+            clearSelectionTracking()
+            overlay.hideFloatTranslateButton()
+            if (combined.isNotBlank()) {
+                handleTranslate(combined, null)
+                return
+            }
+        }
         val latest = WhatsAppNodeHelper.findLatestIncomingMessage(waRoot, screenHeight, screenWidth)
         if (latest != null && activeOriginalMessage.isBlank()) {
             handleTranslate(latest.text, latest.bounds)
@@ -203,23 +301,18 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         val settings = settingsRepo.load()
         val waRoot = findWhatsAppRoot()
         val customerName = WhatsAppNodeHelper.extractCustomerName(waRoot, screenHeight)
-        val contextTurns = WhatsAppNodeHelper.scrapeVisibleChatContext(waRoot, screenHeight, screenWidth)
-        val groupedMessage = WhatsAppNodeHelper.expandCustomerFlood(
-            root = waRoot,
-            tappedText = messageText,
-            tappedBounds = messageBounds,
-            screenHeight = screenHeight,
-            screenWidth = screenWidth
-        )
+        val contextTurns = WhatsAppNodeHelper.scrapeVisibleChatContext(waRoot, screenHeight, screenWidth, limit = 4)
+        val focusedMessage = messageText.trim()
 
-        activeOriginalMessage = groupedMessage
+        clearSelectionTracking()
+        activeOriginalMessage = focusedMessage
         overlay.showLoading("Çevriliyor ve taslak hazırlanıyor...")
 
         executor.execute {
             try {
                 val outcome = coordinator.translateAndReply(
                     settings = settings,
-                    messageText = groupedMessage,
+                    messageText = focusedMessage,
                     customerName = customerName,
                     chatContext = contextTurns,
                     onSettingsRefreshed = { updated -> settingsRepo.save(updated) }

@@ -154,6 +154,50 @@ class EngineUnitTest {
         val parsedManifest = GitHubUpdateChecker.parseVersionJson(otaManifest)!!
         assertEquals("2.4", parsedManifest.versionName)
         assertEquals(15, parsedManifest.versionCode)
-        assertEquals("https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk", parsedManifest.downloadUrl)
+        assertTrue(parsedManifest.downloadUrl == "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk")
+    }
+
+    @Test
+    fun `outgoing bubble detector distinguishes long outgoing bubbles from customer bubbles`() {
+        val screenW = 1080
+        // Customer bubble anchored to left (~4% to ~84%)
+        assertFalse(WhatsAppNodeHelper.isOutgoingBounds(left = 45, right = 910, screenWidth = screenW))
+        // Short customer bubble
+        assertFalse(WhatsAppNodeHelper.isOutgoingBounds(left = 45, right = 260, screenWidth = screenW))
+        // Long green own bubble anchored to right (~17% to ~96%)
+        assertTrue(WhatsAppNodeHelper.isOutgoingBounds(left = 185, right = 1035, screenWidth = screenW))
+        // Short own bubble
+        assertTrue(WhatsAppNodeHelper.isOutgoingBounds(left = 820, right = 1035, screenWidth = screenW))
+    }
+
+    @Test
+    fun `multi-selection formatting filters outgoing messages and cleans copied timestamps`() {
+        val msgs = listOf(
+            WhatsAppNodeHelper.TappedMessage("First customer question", android.graphics.Rect(), isOutgoing = false),
+            WhatsAppNodeHelper.TappedMessage("My own reply", android.graphics.Rect(), isOutgoing = true),
+            WhatsAppNodeHelper.TappedMessage("Second customer question", android.graphics.Rect(), isOutgoing = false)
+        )
+        assertEquals("First customer question\nSecond customer question", WhatsAppNodeHelper.formatSelectedMessages(msgs))
+
+        val copied = """
+            [27.11 20:44] +33 6 95 30 22 86: Hello, can we book?
+            [27.11 20:45] +33 6 95 30 22 86: Which colors are available?
+        """.trimIndent()
+        assertEquals("Hello, can we book?\nWhich colors are available?", WhatsAppNodeHelper.cleanWhatsAppCopiedText(copied))
+    }
+
+    @Test
+    fun `rooftop pricing sanitization updates 75 euro to 35 euro`() {
+        val rawSite = """
+            Photo shoot on the most beautiful terrace Roof Validehan of Istanbul! 30 min Enterance Fee 75€ Per Person.
+            Galata Roof enterance fee 75€
+        """.trimIndent()
+        val sanitized = WebsiteKnowledgeFetcher.sanitizeSiteKnowledge(rawSite)
+        assertFalse(sanitized.contains("75€"))
+        assertTrue(sanitized.contains("35€"))
+
+        val defaults = AppSettings()
+        assertTrue(defaults.businessContext.contains("35€"))
+        assertFalse(defaults.businessContext.contains("75€"))
     }
 }

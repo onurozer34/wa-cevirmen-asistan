@@ -99,7 +99,7 @@ data class AppSettings(
             • Flying Dress Photo Shooting (En Popüler): 150€/saat (min. 1 saat, 10 fotoğrafa kadar renk düzenleme, tüm ham kareler + seçilen 1 mekânda ücretsiz uçuşan elbise ve elbise asistanı; Ortaköy, Roof Validehan, Roof Galata Terrace).
             • Love Story: 200€/saat (min. 1 saat, 20 fotoğrafa kadar renk düzenleme, tüm ham kareler dahil).
             • Full Day Photo Shoot: 500€/gün (min. 6 saat, 30 fotoğrafa kadar renk düzenleme, tüm ham kareler ve özel paket; özel mekân giriş ücretleri hariç).
-            • Özel Teras Girişleri (kişi başı): Roof Validehan (30 dk) 75€, Roof Galata Terrace 75€. Açık alanlar (Ortaköy, Beşiktaş, Karaköy, Galata Kulesi/Köprüsü, İstiklal, Taksim, Eminönü, Sirkeci, Sultanahmet, Süleymaniye, Balat) ücretsizdir.
+            • Özel Teras / Rooftop Girişleri (kişi başı): Roof Validehan (30 dk) 35€, Roof Galata Terrace 35€ (tüm rooftop giriş ücretleri kişi başı 35€'dur). Açık alanlar (Ortaköy, Beşiktaş, Karaköy, Galata Kulesi/Köprüsü, İstiklal, Taksim, Eminönü, Sirkeci, Sultanahmet, Süleymaniye, Balat) ücretsizdir.
             • Teslimat & Çalışma: En iyi saatler gündoğumu (06:30-08:30) ve gün batımı (Golden Hour). Tüm orijinal fotoğraflar (150-300+ kare) çekim hemen sonrası telefona veya bulut bağlantısıyla aktarılır; seçilen retouch kareler birkaç gün içinde teslim edilir. Sürpriz evlilik teklifi ve video çekimleri WhatsApp üzerinden planlanır.
             • Stüdyo & İletişim: Bereketzade, Kart Çınar Sk. No:4/4, Beyoğlu/İstanbul | +90 532 382 17 34
         """.trimIndent()
@@ -128,7 +128,24 @@ class SettingsRepository(context: Context) {
 
     fun load(): AppSettings {
         val provider = AiProvider.fromId(prefs.getString("provider", AiProvider.GEMINI.id))
-        val storedContext = prefs.getString("businessContext", "")?.trim().orEmpty()
+        var storedContext = prefs.getString("businessContext", "")?.trim().orEmpty()
+        var storedKnowledge = prefs.getString("websiteKnowledge", "") ?: ""
+
+        val pricingMigrated = prefs.getBoolean("pricing_v211_rooftop_35_applied", false)
+        if (!pricingMigrated) {
+            if (storedContext.isNotEmpty()) {
+                storedContext = normalizeRooftopPricing(storedContext)
+            }
+            if (storedKnowledge.isNotEmpty()) {
+                storedKnowledge = normalizeRooftopPricing(storedKnowledge)
+            }
+            prefs.edit()
+                .putString("businessContext", storedContext)
+                .putString("websiteKnowledge", storedKnowledge)
+                .putBoolean("pricing_v211_rooftop_35_applied", true)
+                .apply()
+        }
+
         val effectiveContext = if (storedContext.isNotEmpty()) storedContext else AppSettings.DEFAULT_BUSINESS_CONTEXT
 
         val migratedInstant = prefs.getBoolean("instant_v24_default_applied", false)
@@ -151,11 +168,19 @@ class SettingsRepository(context: Context) {
             businessName = AppSettings.DEFAULT_BUSINESS_NAME,
             businessContext = effectiveContext,
             websiteUrl = AppSettings.DEFAULT_WEBSITE_URL,
-            websiteKnowledge = prefs.getString("websiteKnowledge", "") ?: "",
+            websiteKnowledge = storedKnowledge,
             websiteUpdatedAt = prefs.getLong("websiteUpdatedAt", 0L),
             instantClickTranslate = instantClick,
             assistantActive = prefs.getBoolean("assistantActive", false)
         )
+    }
+
+    private fun normalizeRooftopPricing(input: String): String {
+        return input
+            .replace(Regex("(?i)(Roof\\s+Validehan[^\\n]{0,40}?)75\\s*(€|EUR|Euro)"), "$135€")
+            .replace(Regex("(?i)(Galata[^\\n]{0,40}?)75\\s*(€|EUR|Euro)"), "$135€")
+            .replace(Regex("(?i)((?:teras|rooftop|enterance|entrance)[^\\n]{0,60}?)75\\s*(€|EUR|Euro)"), "$135€")
+            .replace("75€", "35€")
     }
 
     fun isAssistantActive(): Boolean = prefs.getBoolean("assistantActive", false)

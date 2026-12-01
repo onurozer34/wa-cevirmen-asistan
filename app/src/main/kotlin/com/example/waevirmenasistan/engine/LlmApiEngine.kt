@@ -98,7 +98,9 @@ class LlmApiEngine {
                 appendLine(settings.websiteKnowledge)
             }
             appendLine("Kurallar:")
-            appendLine("- Müşteri mesajını satır atlayarak birden fazla parça (flood) halinde gönderdiyse hepsini sırayla eksiksiz Türkçeye çevir ve tüm noktaları tek bir akıcı cevapta yanıtla.")
+            appendLine("- turkishTranslation alanında YALNIZCA 'SEÇİLEN MÜŞTERİ MESAJI' bölümündeki metni eksiksiz Türkçeye çevir; önceki sohbet geçmişindeki üst mesajları veya işletme sahibinin ('Ben') yazdıklarını ASLA çeviriye katma.")
+            appendLine("- Seçilen müşteri mesajı birden fazla seçilmiş baloncuktan oluşuyorsa (satır satır listelenmişse), tüm seçilen baloncukları eksiksiz çevir ve hepsine tek bir tutarlı, akıcı cevap üret.")
+            appendLine("- ÖZEL TERAS / ROOFTOP GİRİŞ ÜCRETİ: Tüm özel teras / rooftop giriş ücretleri (Roof Validehan, Roof Galata Terrace vb.) kişi başı 35€'dur. Web sitesi metninde eski 75€ ifadesi geçse bile daima 35€ olarak belirt.")
             appendLine("- Cevabı doğrudan müşterinin kendi dilinde yaz.")
             appendLine("- Verilmeyen fiyat/tarih/adres bilgisi uydurma; eksikse nazikçe sor veya kullanıcının talimatını uygula.")
             appendLine("- Sadece geçerli JSON döndür.")
@@ -117,12 +119,12 @@ class LlmApiEngine {
         return buildString {
             if (customerName.isNotBlank()) appendLine("Müşteri Adı: $customerName")
             if (chatContext.isNotEmpty()) {
-                appendLine("\nSon Sohbet Bağlamı:")
-                chatContext.takeLast(8).forEach { turn ->
+                appendLine("\nArka Plan Sohbet Akışı (SADECE bağlam için — BUNLARI ÇEVİRME):")
+                chatContext.takeLast(4).forEach { turn ->
                     appendLine("- ${if (turn.senderMe) "Ben" else "Müşteri"}: ${turn.text}")
                 }
             }
-            appendLine("\nOdaklanılan Müşteri Mesajı:\n\"\"\"$messageText\"\"\"")
+            appendLine("\nSEÇİLEN MÜŞTERİ MESAJI (YALNIZCA BUNU ÇEVİR VE YANITLA):\n\"\"\"$messageText\"\"\"")
             if (!instruction.isNullOrBlank()) {
                 appendLine("\nHedef Dil: ${targetLang ?: "Müşteri mesajının dili"}")
                 if (!currentReplyForeign.isNullOrBlank()) appendLine("Mevcut Taslak Cevap: \"\"\"$currentReplyForeign\"\"\"")
