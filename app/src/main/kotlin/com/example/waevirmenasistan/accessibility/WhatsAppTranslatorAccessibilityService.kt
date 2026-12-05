@@ -99,7 +99,9 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             onInstructionSubmitted = { inst -> handleInstruction(inst) },
             onDirectTranslateSubmitted = { customText -> handleDirectTranslateOnly(customText) },
             onInsertReplyRequested = { reply -> writeReplyToWhatsApp(reply) },
-            onOpenPanelRequested = { handleOpenTopPanel() }
+            onOpenPanelRequested = { handleOpenTopPanel() },
+            onSwitchToAppRequested = { handleSwitchToApp() },
+            onStopAssistantRequested = { handleStopAssistant() }
         )
 
         runCatching { registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
@@ -277,6 +279,25 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             buttonLabel = label,
             autoHideMs = 0L
         )
+    }
+
+    private fun handleSwitchToApp() {
+        clearSelectionTracking()
+        val intent = Intent(this, com.example.waevirmenasistan.MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun handleStopAssistant() {
+        settingsRepo.saveAssistantActive(false)
+        clearSelectionTracking()
+        isWhatsAppForeground = false
+        overlay.hideAllOverlays()
     }
 
     private fun handleOpenTopPanel() {

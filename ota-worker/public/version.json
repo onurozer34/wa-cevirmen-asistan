@@ -1,8 +1,8 @@
 {
-  "versionCode": 23,
-  "versionName": "2.12",
+  "versionCode": 24,
+  "versionName": "2.13",
   "downloadUrl": "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk",
-  "notes": "WhatsApp Ceviri v2.12: tek metin kutusu altinda Guncellemeyi Uygula ve Sadece Bunu Cevir cift butonlu ayrim",
-  "updatedAt": "2026-12-01T16:25:12.297Z",
-  "sizeBytes": 202298
+  "notes": "WhatsApp Ceviri v2.13: ust panelde kompakt Uygulamaya Gecis Yap ve Ceviriyi Sonlandir butonlari",
+  "updatedAt": "2026-12-05T18:02:16.395Z",
+  "sizeBytes": 203906
 }

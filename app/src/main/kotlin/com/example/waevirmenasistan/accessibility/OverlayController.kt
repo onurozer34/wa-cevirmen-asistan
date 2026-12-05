@@ -29,7 +29,9 @@ class OverlayController(
     private val onInstructionSubmitted: (String) -> Unit,
     private val onDirectTranslateSubmitted: (String) -> Unit,
     private val onInsertReplyRequested: (String) -> Unit,
-    private val onOpenPanelRequested: () -> Unit
+    private val onOpenPanelRequested: () -> Unit,
+    private val onSwitchToAppRequested: () -> Unit,
+    private val onStopAssistantRequested: () -> Unit
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -458,6 +460,16 @@ class OverlayController(
         btnClose.setOnClickListener {
             closeTopPanel()
             showLauncherPill()
+        }
+
+        view.findViewById<View>(R.id.btnSwitchToApp).setOnClickListener {
+            closeTopPanel()
+            onSwitchToAppRequested()
+        }
+
+        view.findViewById<View>(R.id.btnStopAssistant).setOnClickListener {
+            hideAllOverlays()
+            onStopAssistantRequested()
         }
 
         view.findViewById<ImageButton>(R.id.btnWriteToBox).setOnClickListener {
