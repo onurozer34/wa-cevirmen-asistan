@@ -95,14 +95,32 @@ object GitHubUpdateChecker {
         return 0
     }
 
+    fun validateTrustedOtaUrl(rawUrl: String): URL {
+        val url = URL(rawUrl.trim())
+        if (!url.protocol.equals("https", ignoreCase = true)) {
+            throw SecurityException("Güvensiz güncelleme bağlantısı reddedildi (HTTPS zorunlu).")
+        }
+        val host = url.host.lowercase()
+        val trusted = host == "wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev" ||
+            host == "github.com" ||
+            host == "api.github.com" ||
+            host == "raw.githubusercontent.com" ||
+            host.endsWith(".githubusercontent.com")
+        if (!trusted) {
+            throw SecurityException("Güvenilmeyen güncelleme sunucusu reddedildi: $host")
+        }
+        return url
+    }
+
     fun downloadApk(context: Context, downloadUrl: String): File {
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetFile = File(updatesDir, "WA-Cevirmen-Asistan.apk")
         if (targetFile.exists()) targetFile.delete()
 
-        var current = downloadUrl
+        var current = validateTrustedOtaUrl(downloadUrl).toString()
         repeat(6) {
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+            val validatedUrl = validateTrustedOtaUrl(current)
+            val conn = (validatedUrl.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
                 connectTimeout = 15_000
@@ -115,7 +133,7 @@ object GitHubUpdateChecker {
                 if (code in 300..399) {
                     val loc = conn.getHeaderField("Location")?.trim().orEmpty()
                     if (loc.isEmpty()) error("İndirme yönlendirmesi boş (HTTP $code)")
-                    current = URL(URL(current), loc).toString()
+                    current = validateTrustedOtaUrl(URL(validatedUrl, loc).toString()).toString()
                     return@repeat
                 }
                 if (code !in 200..299) {
@@ -156,7 +174,7 @@ object GitHubUpdateChecker {
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            runCatching { context.startActivity(intent) }
         }
     }
 
@@ -167,7 +185,7 @@ object GitHubUpdateChecker {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        runCatching { context.startActivity(intent) }
     }
 
     private fun fetchFromCloudflareOta(): RemoteReleaseInfo? {

@@ -42,6 +42,9 @@ class ApkFileProvider : ContentProvider() {
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (!mode.equals("r", ignoreCase = true) && !mode.equals("rt", ignoreCase = true)) {
+            throw SecurityException("Yalnızca salt okunur erişim desteklenir.")
+        }
         val file = resolveSafeApkFile(uri)
         if (!file.exists()) {
             throw FileNotFoundException("APK dosyası bulunamadı: ${file.name}")
@@ -51,8 +54,12 @@ class ApkFileProvider : ContentProvider() {
 
     private fun resolveSafeApkFile(uri: Uri): File {
         val ctx = context ?: throw IllegalStateException("Context yok")
+        val segments = uri.pathSegments
+        if (segments.size != 2 || segments[0] != "updates" || !segments[1].endsWith(".apk")) {
+            throw SecurityException("Yetkisiz dosya kapsamı")
+        }
         val updatesDir = File(ctx.cacheDir, "updates").canonicalFile
-        val fileName = uri.lastPathSegment?.takeIf { it.endsWith(".apk") } ?: "WA-Cevirmen-Asistan.apk"
+        val fileName = segments[1]
         val target = File(updatesDir, fileName).canonicalFile
         if (!target.path.startsWith(updatesDir.path + File.separator)) {
             throw SecurityException("Geçersiz APK dosya yolu")

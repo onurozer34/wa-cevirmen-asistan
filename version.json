@@ -1,8 +1,8 @@
 {
-  "versionCode": 24,
-  "versionName": "2.13",
-  "downloadUrl": "https://github.com/onurozer34/wa-cevirmen-asistan/releases/download/v2.13/WA-Cevirmen-Asistan.apk",
-  "notes": "WhatsApp Ceviri v2.13: ust panelde kompakt Uygulamaya Gecis Yap ve Ceviriyi Sonlandir butonlari",
-  "updatedAt": "2026-12-05T18:02:16.395Z",
-  "sizeBytes": 203906
+  "versionCode": 25,
+  "versionName": "2.14",
+  "downloadUrl": "https://github.com/onurozer34/wa-cevirmen-asistan/releases/download/v2.14/WA-Cevirmen-Asistan.apk",
+  "notes": "WhatsApp Ceviri v2.14: R8 temizligi, API 36 guvenlik zırhlandirma (backup/header/receiver/OTA TLS) ve ANR Binder IPC optimizasyonu",
+  "updatedAt": "2026-12-11T18:16:10.590Z",
+  "sizeBytes": 203194
 }

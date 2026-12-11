@@ -3,10 +3,12 @@ package com.example.waevirmenasistan
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.WindowInsets
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -29,7 +31,7 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
 
     private lateinit var repo: SettingsRepository
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var txtServiceStatusTitle: TextView
@@ -74,6 +76,7 @@ class MainActivity : Activity() {
             window.statusBarColor = Color.parseColor("#1A1A1A")
         }
         setContentView(R.layout.activity_main)
+        applyEdgeToEdgeInsets()
 
         repo = SettingsRepository(this)
         bindViews()
@@ -98,6 +101,47 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         executor.shutdownNow()
+    }
+
+    private fun applyEdgeToEdgeInsets() {
+        val headerBar = findViewById<View>(R.id.topHeaderBar)
+        val scrollView = findViewById<View>(R.id.mainScrollView)
+        val baseHdrLeft = headerBar.paddingLeft
+        val baseHdrTop = headerBar.paddingTop
+        val baseHdrRight = headerBar.paddingRight
+        val baseHdrBottom = headerBar.paddingBottom
+        val baseScrollLeft = scrollView.paddingLeft
+        val baseScrollRight = scrollView.paddingRight
+        val baseScrollBottom = scrollView.paddingBottom
+
+        window.decorView.setOnApplyWindowInsetsListener { v, insets ->
+            val (topInset, bottomInset, leftInset, rightInset) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                intArrayOf(bars.top, bars.bottom, bars.left, bars.right)
+            } else {
+                @Suppress("DEPRECATION")
+                intArrayOf(
+                    insets.systemWindowInsetTop,
+                    insets.systemWindowInsetBottom,
+                    insets.systemWindowInsetLeft,
+                    insets.systemWindowInsetRight
+                )
+            }
+            headerBar.setPadding(
+                baseHdrLeft + leftInset,
+                baseHdrTop + topInset,
+                baseHdrRight + rightInset,
+                baseHdrBottom
+            )
+            scrollView.setPadding(
+                baseScrollLeft + leftInset,
+                scrollView.paddingTop,
+                baseScrollRight + rightInset,
+                baseScrollBottom + bottomInset
+            )
+            v.onApplyWindowInsets(insets)
+        }
+        window.decorView.requestApplyInsets()
     }
 
     private fun bindViews() {

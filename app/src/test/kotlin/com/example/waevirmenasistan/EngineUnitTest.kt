@@ -221,4 +221,23 @@ class EngineUnitTest {
         assertFalse(usr.contains("Previous draft reply"))
         assertFalse(usr.contains("Context msg"))
     }
+
+    @Test
+    fun `ota url validator enforces https and trusted release hosts`() {
+        val cfUrl = GitHubUpdateChecker.validateTrustedOtaUrl(
+            "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk"
+        )
+        assertEquals("https", cfUrl.protocol)
+        val ghAssetUrl = GitHubUpdateChecker.validateTrustedOtaUrl(
+            "https://objects.githubusercontent.com/github-production-release-asset/123/app.apk"
+        )
+        assertEquals("objects.githubusercontent.com", ghAssetUrl.host)
+
+        assertThrows(SecurityException::class.java) {
+            GitHubUpdateChecker.validateTrustedOtaUrl("http://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/app.apk")
+        }
+        assertThrows(SecurityException::class.java) {
+            GitHubUpdateChecker.validateTrustedOtaUrl("https://evil.example.com/WA-Cevirmen-Asistan.apk")
+        }
+    }
 }

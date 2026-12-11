@@ -1,6 +1,4 @@
--keep class com.example.waevirmenasistan.MainActivity { *; }
--keep class com.example.waevirmenasistan.accessibility.WhatsAppTranslatorAccessibilityService { *; }
--keep class com.example.waevirmenasistan.update.ApkFileProvider { *; }
--keepclassmembers class * {
-    public void *(android.view.View);
-}
+# AAPT2 automatically generates <init>() keep rules for AndroidManifest.xml components
+# (MainActivity, WhatsAppTranslatorAccessibilityService, ApkFileProvider) in aapt_rules.txt,
+# and proguard-android-optimize.txt preserves Activity onClick & enum/Parcelable entrypoints.
+# Keep this file free of blanket component wildcard rules so R8 full mode can shrink and optimize cleanly.

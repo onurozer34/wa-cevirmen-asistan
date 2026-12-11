@@ -216,8 +216,7 @@ class LlmApiEngine {
         userPrompt: String
     ): TranslationOutcome {
         val encodedModel = URLEncoder.encode(model, "UTF-8")
-        val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
-        val url = URL("${AiProvider.GEMINI.baseUrl}/models/$encodedModel:generateContent?key=$encodedKey")
+        val url = URL("${AiProvider.GEMINI.baseUrl}/models/$encodedModel:generateContent")
 
         val schema = JSONObject().apply {
             put("type", "OBJECT")
@@ -246,7 +245,7 @@ class LlmApiEngine {
             })
         }
 
-        val rawResponse = httpPost(url, payload.toString(), emptyMap())
+        val rawResponse = httpPost(url, payload.toString(), mapOf("x-goog-api-key" to apiKey))
         val root = JSONObject(rawResponse)
         val parts = root.optJSONArray("candidates")
             ?.optJSONObject(0)

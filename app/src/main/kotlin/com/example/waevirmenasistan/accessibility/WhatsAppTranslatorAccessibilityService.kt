@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -63,7 +64,9 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         val waRoot = findWhatsAppRoot() ?: return@OnPrimaryClipChangedListener
         if (!WhatsAppNodeHelper.isInChatScreen(waRoot, screenHeight, screenWidth)) return@OnPrimaryClipChangedListener
 
-        val clipText = clipboardManager.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        val clipText = runCatching {
+            clipboardManager.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        }.getOrDefault("")
         if (clipText.length < 2 || clipText == lastClipboardText) return@OnPrimaryClipChangedListener
         if (clipText == activeForeignReply || clipText == activeTurkishTranslation) return@OnPrimaryClipChangedListener
         lastClipboardText = clipText
@@ -104,7 +107,15 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             onStopAssistantRequested = { handleStopAssistant() }
         )
 
-        runCatching { registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF)) }
+        runCatching {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenOffReceiver, filter)
+            }
+        }
         runCatching { clipboardManager.addPrimaryClipChangedListener(clipboardListener) }
     }
 
@@ -119,6 +130,15 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         if (!settingsRepo.isAssistantActive()) {
             isWhatsAppForeground = false
             overlay.hideAllOverlays()
+            return
+        }
+
+        val eventType = event.eventType
+        // Avoid repeated cross-process Binder IPC traversals on noisy content-changed bursts when already active in chat
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            isWhatsAppForeground &&
+            !isMultiSelectTracking
+        ) {
             return
         }
 
@@ -144,7 +164,15 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             return
         }
 
-        val selectionModeNow = WhatsAppNodeHelper.isSelectionModeActive(waRoot, screenHeight)
+        val shouldCheckSelection = isMultiSelectTracking ||
+            eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        val selectionModeNow = if (shouldCheckSelection) {
+            WhatsAppNodeHelper.isSelectionModeActive(waRoot, screenHeight)
+        } else {
+            false
+        }
         if (!selectionModeNow && isMultiSelectTracking) {
             clearSelectionTracking()
             overlay.hideFloatTranslateButton()
@@ -514,7 +542,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
         fun openAccessibilitySettings(context: Context) {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            runCatching { context.startActivity(intent) }
         }
     }
 }
