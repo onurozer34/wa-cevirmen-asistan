@@ -8,8 +8,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
 
 object LlmJsonParser {
@@ -45,6 +47,21 @@ object LlmJsonParser {
 
 class LlmApiEngine {
 
+    fun testConnection(settings: AppSettings): TranslationOutcome {
+        val lightweightSettings = settings.copy(
+            businessContext = "",
+            websiteKnowledge = ""
+        )
+        return runTurn(
+            settings = lightweightSettings,
+            messageText = "Hello, are you available tomorrow afternoon?",
+            customerName = "Test",
+            chatContext = emptyList(),
+            connectTimeoutMs = 15_000,
+            readTimeoutMs = 25_000
+        )
+    }
+
     fun runTurn(
         settings: AppSettings,
         messageText: String,
@@ -54,7 +71,9 @@ class LlmApiEngine {
         currentReplyForeign: String? = null,
         currentReplyTurkish: String? = null,
         targetLang: String? = null,
-        directTranslateOnly: Boolean = false
+        directTranslateOnly: Boolean = false,
+        connectTimeoutMs: Int = 20_000,
+        readTimeoutMs: Int = 45_000
     ): TranslationOutcome {
         val key = settings.apiKey.trim()
         require(key.isNotEmpty()) { "API anahtarı bulunamadı." }
@@ -72,9 +91,9 @@ class LlmApiEngine {
         )
 
         return if (settings.provider == AiProvider.GEMINI) {
-            callGemini(settings, key, systemInstruction, userPrompt)
+            callGemini(settings, key, systemInstruction, userPrompt, connectTimeoutMs, readTimeoutMs)
         } else {
-            callOpenAICompatible(settings, key, systemInstruction, userPrompt)
+            callOpenAICompatible(settings, key, systemInstruction, userPrompt, connectTimeoutMs, readTimeoutMs)
         }
     }
 
@@ -176,7 +195,9 @@ class LlmApiEngine {
         settings: AppSettings,
         apiKey: String,
         systemInstruction: String,
-        userPrompt: String
+        userPrompt: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
     ): TranslationOutcome {
         val preferred = settings.model.ifBlank { AiProvider.GEMINI.defaultModel }.trim()
         val candidates = listOf(
@@ -189,9 +210,17 @@ class LlmApiEngine {
         ).distinct()
 
         var lastError: Exception? = null
+        var timeoutRetries = 0
         for ((idx, model) in candidates.withIndex()) {
             try {
-                return callGeminiSingleModel(model, apiKey, systemInstruction, userPrompt)
+                return callGeminiSingleModel(
+                    model = model,
+                    apiKey = apiKey,
+                    systemInstruction = systemInstruction,
+                    userPrompt = userPrompt,
+                    connectTimeoutMs = connectTimeoutMs,
+                    readTimeoutMs = readTimeoutMs
+                )
             } catch (e: HttpStatusException) {
                 lastError = e
                 if (idx < candidates.lastIndex && shouldTryNextModel(e.statusCode, e.message.orEmpty())) {
@@ -199,9 +228,35 @@ class LlmApiEngine {
                     continue
                 }
                 throw e
+            } catch (e: SocketTimeoutException) {
+                val wrapped = IllegalStateException(
+                    "Zaman aşımı ($model): Sunucu zamanında yanıt vermedi (${e.message ?: "timeout"}). İnternet/VPN bağlantınızı kontrol edin.",
+                    e
+                )
+                lastError = wrapped
+                if (timeoutRetries < 1 && idx < candidates.lastIndex) {
+                    timeoutRetries++
+                    continue
+                }
+                throw wrapped
             }
         }
         throw (lastError ?: IllegalStateException("Gemini API yanıt vermedi."))
+    }
+
+    internal fun thinkingLevelForModel(model: String): String? {
+        val m = model.trim().lowercase()
+        return when {
+            m.startsWith("gemini-3.5-flash-lite") ||
+                m.startsWith("gemini-3.6-flash") ||
+                m.startsWith("gemini-3.1-flash-lite") ||
+                m.startsWith("gemini-3-flash") -> "MINIMAL"
+            m.startsWith("gemini-3.8-flash") ||
+                m.startsWith("gemini-4-") ||
+                m.startsWith("gemini-3.1-pro") ||
+                m.startsWith("gemini-3-pro") -> "LOW"
+            else -> null
+        }
     }
 
     internal fun shouldTryNextModel(statusCode: Int, message: String): Boolean {
@@ -215,7 +270,9 @@ class LlmApiEngine {
         model: String,
         apiKey: String,
         systemInstruction: String,
-        userPrompt: String
+        userPrompt: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
     ): TranslationOutcome {
         val encodedModel = URLEncoder.encode(model, "UTF-8")
         val url = URL("${AiProvider.GEMINI.baseUrl}/models/$encodedModel:generateContent")
@@ -243,10 +300,19 @@ class LlmApiEngine {
             put("generationConfig", JSONObject().apply {
                 put("responseMimeType", "application/json")
                 put("responseSchema", schema)
+                thinkingLevelForModel(model)?.let { level ->
+                    put("thinkingConfig", JSONObject().put("thinkingLevel", level))
+                }
             })
         }
 
-        val rawResponse = httpPost(url, payload.toString(), mapOf("x-goog-api-key" to apiKey))
+        val rawResponse = httpPost(
+            url = url,
+            jsonBody = payload.toString(),
+            extraHeaders = mapOf("x-goog-api-key" to apiKey),
+            connectTimeoutMs = connectTimeoutMs,
+            readTimeoutMs = readTimeoutMs
+        )
         val root = JSONObject(rawResponse)
         val parts = root.optJSONArray("candidates")
             ?.optJSONObject(0)
@@ -256,7 +322,9 @@ class LlmApiEngine {
 
         val rawText = buildString {
             for (i in 0 until parts.length()) {
-                append(parts.optJSONObject(i)?.optString("text").orEmpty())
+                val part = parts.optJSONObject(i) ?: continue
+                if (part.optBoolean("thought", false)) continue
+                append(part.optString("text").orEmpty())
             }
         }.trim()
 
@@ -267,7 +335,9 @@ class LlmApiEngine {
         settings: AppSettings,
         apiKey: String,
         systemInstruction: String,
-        userPrompt: String
+        userPrompt: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
     ): TranslationOutcome {
         val base = if (settings.provider == AiProvider.CUSTOM) {
             settings.customBaseUrl.trim().trimEnd('/')
@@ -290,7 +360,20 @@ class LlmApiEngine {
             })
         }
 
-        val rawResponse = httpPost(url, payload.toString(), mapOf("Authorization" to "Bearer $apiKey"))
+        val rawResponse = try {
+            httpPost(
+                url = url,
+                jsonBody = payload.toString(),
+                extraHeaders = mapOf("Authorization" to "Bearer $apiKey"),
+                connectTimeoutMs = connectTimeoutMs,
+                readTimeoutMs = readTimeoutMs
+            )
+        } catch (e: SocketTimeoutException) {
+            throw IllegalStateException(
+                "Zaman aşımı ($model): Sunucu zamanında yanıt vermedi (${e.message ?: "timeout"}). İnternet/VPN bağlantınızı kontrol edin.",
+                e
+            )
+        }
         val root = JSONObject(rawResponse)
         val rawText = root.optJSONArray("choices")
             ?.optJSONObject(0)
@@ -303,20 +386,32 @@ class LlmApiEngine {
         return LlmJsonParser.parseOutcome(rawText, "${settings.provider.label} ($model)")
     }
 
-    private fun httpPost(url: URL, jsonBody: String, extraHeaders: Map<String, String>): String {
+    private fun httpPost(
+        url: URL,
+        jsonBody: String,
+        extraHeaders: Map<String, String>,
+        connectTimeoutMs: Int = 20_000,
+        readTimeoutMs: Int = 45_000
+    ): String {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 15_000
-            readTimeout = 25_000
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Connection", "close")
             extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {
             OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(jsonBody) }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+            val text = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { it.readText() }
+            } else {
+                ""
+            }
             if (code !in 200..299) {
                 val msg = try {
                     JSONObject(text).optJSONObject("error")?.optString("message").orEmpty().ifEmpty { text }
@@ -326,6 +421,8 @@ class LlmApiEngine {
                 throw HttpStatusException(code, "API HTTP $code: $msg")
             }
             text
+        } catch (e: UnknownHostException) {
+            throw IllegalStateException("Sunucuya ulaşılamadı (${url.host}). İnternet veya DNS bağlantınızı kontrol edin.", e)
         } finally {
             conn.disconnect()
         }

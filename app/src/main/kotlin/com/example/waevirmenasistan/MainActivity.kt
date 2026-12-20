@@ -1,6 +1,7 @@
 package com.example.waevirmenasistan
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -26,12 +27,13 @@ import com.example.waevirmenasistan.engine.LlmApiEngine
 import com.example.waevirmenasistan.engine.WebsiteKnowledgeFetcher
 import com.example.waevirmenasistan.update.GitHubUpdateChecker
 import com.example.waevirmenasistan.update.RemoteReleaseInfo
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
     private lateinit var repo: SettingsRepository
-    private val executor = Executors.newFixedThreadPool(2)
+    private val executor = Executors.newFixedThreadPool(4)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var txtServiceStatusTitle: TextView
@@ -68,6 +70,7 @@ class MainActivity : Activity() {
     private var pendingRelease: RemoteReleaseInfo? = null
     private var waitingInstallPermission: Boolean = false
     private var isPopulatingForm: Boolean = false
+    private var activeTestDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,6 +103,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        activeTestDialog?.dismiss()
+        activeTestDialog = null
         executor.shutdownNow()
     }
 
@@ -357,26 +362,41 @@ class MainActivity : Activity() {
             val s = collectForm()
             if (!s.hasApiKey()) {
                 showStatus("Test etmek için önce geçerli bir API anahtarı girin.", isError = true)
+                showTestDialog(
+                    title = "API Anahtarı Eksik",
+                    message = "Test etmek için önce geçerli bir API anahtarı girin.",
+                    isError = true
+                )
                 return@setOnClickListener
             }
             btnTestApi.isEnabled = false
             btnTestApi.text = "Test..."
+            showTestLoadingDialog(s)
+            val startedAt = System.currentTimeMillis()
             executor.execute {
                 val res = runCatching {
-                    LlmApiEngine().runTurn(
-                        settings = s,
-                        messageText = "Hello, are you available tomorrow afternoon?",
-                        customerName = "Test Müşteri",
-                        chatContext = emptyList()
-                    )
+                    LlmApiEngine().testConnection(s)
                 }
                 mainHandler.post {
                     btnTestApi.isEnabled = true
                     btnTestApi.text = "Test Et"
+                    if (isFinishing || isDestroyed) return@post
+                    val elapsedSec = String.format(Locale.US, "%.1f sn", (System.currentTimeMillis() - startedAt) / 1000.0)
                     res.onSuccess { out ->
-                        showStatus("API bağlantısı başarılı (${out.engineUsed}). Örnek yanıt: \"${out.replyInCustomerLanguage}\"", isError = false)
+                        showStatus("API bağlantısı başarılı (${out.engineUsed} • $elapsedSec).", isError = false)
+                        showTestDialog(
+                            title = "API Testi Başarılı",
+                            message = "Motor: ${out.engineUsed}\nSüre: $elapsedSec\n\nÖrnek Çeviri:\n${out.turkishTranslation}\n\nÖrnek Yanıt:\n${out.replyInCustomerLanguage}",
+                            isError = false
+                        )
                     }.onFailure { err ->
-                        showStatus("Bağlantı hatası: ${err.message}", isError = true)
+                        val detail = err.message?.trim().orEmpty().ifEmpty { err.javaClass.simpleName }
+                        showStatus("Bağlantı hatası: $detail", isError = true)
+                        showTestDialog(
+                            title = "API Testi Başarısız",
+                            message = "Sağlayıcı: ${s.provider.label}\nModel: ${s.model}\nSüre: $elapsedSec\n\nHata:\n$detail",
+                            isError = true
+                        )
                     }
                 }
             }
@@ -475,6 +495,31 @@ class MainActivity : Activity() {
         txtFormStatus.visibility = View.VISIBLE
         txtFormStatus.text = message
         txtFormStatus.setTextColor(Color.parseColor(if (isError) "#B42318" else "#1A1A1A"))
+    }
+
+    private fun showTestLoadingDialog(settings: AppSettings) {
+        activeTestDialog?.dismiss()
+        activeTestDialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("API Test Ediliyor")
+            .setMessage("Sağlayıcı: ${settings.provider.label}\nModel: ${settings.model}\n\nSunucuya bağlanılıyor, lütfen bekleyin...")
+            .setCancelable(false)
+            .create()
+        activeTestDialog?.show()
+    }
+
+    private fun showTestDialog(title: String, message: String, isError: Boolean) {
+        activeTestDialog?.dismiss()
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(title)
+            .setMessage(message)
+            .setCancelable(true)
+            .setPositiveButton("Tamam") { d, _ -> d.dismiss() }
+            .create()
+        activeTestDialog = dialog
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(
+            Color.parseColor(if (isError) "#B42318" else "#69416F")
+        )
     }
 
     private fun checkRemoteUpdate(manual: Boolean) {

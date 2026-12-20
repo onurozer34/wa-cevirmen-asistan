@@ -1,8 +1,8 @@
 {
-  "versionCode": 26,
-  "versionName": "2.15",
+  "versionCode": 27,
+  "versionName": "2.16",
   "downloadUrl": "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk",
-  "notes": "WhatsApp Ceviri v2.15: Gemini temperature parametresi kaldirildi, model yedekleme zinciri 400 hatalarinda da calisir",
-  "updatedAt": "2026-12-20T19:51:06.940Z",
-  "sizeBytes": 203206
+  "notes": "API zaman aşımı düzeltmesi (thinkingConfig + timeout fallback) ve Test Et sonuç popup'ı",
+  "updatedAt": "2026-12-20T22:54:20.808Z",
+  "sizeBytes": 205070
 }

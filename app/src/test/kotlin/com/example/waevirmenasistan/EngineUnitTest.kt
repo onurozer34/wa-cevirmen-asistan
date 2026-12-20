@@ -234,6 +234,17 @@ class EngineUnitTest {
     }
 
     @Test
+    fun `gemini thinking level selects minimal or low per model family`() {
+        val engine = com.example.waevirmenasistan.engine.LlmApiEngine()
+        assertEquals("MINIMAL", engine.thinkingLevelForModel("gemini-3.5-flash-lite"))
+        assertEquals("MINIMAL", engine.thinkingLevelForModel("gemini-3.6-flash"))
+        assertEquals("LOW", engine.thinkingLevelForModel("gemini-3.8-flash"))
+        assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-hydrogen"))
+        assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-neon"))
+        assertEquals(null, engine.thinkingLevelForModel("gemini-2.5-flash"))
+    }
+
+    @Test
     fun `ota url validator enforces https and trusted release hosts`() {
         val cfUrl = GitHubUpdateChecker.validateTrustedOtaUrl(
             "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk"
