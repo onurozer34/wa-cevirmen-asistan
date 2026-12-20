@@ -194,12 +194,7 @@ class LlmApiEngine {
                 return callGeminiSingleModel(model, apiKey, systemInstruction, userPrompt)
             } catch (e: HttpStatusException) {
                 lastError = e
-                // Auth/bad-key errors fail immediately instead of retrying fallback models
-                if (e.statusCode in listOf(400, 401, 403)) {
-                    throw e
-                }
-                // Transient 503/429 or retired 404 -> wait briefly and try next model
-                if (idx < candidates.lastIndex && e.statusCode in listOf(404, 429, 500, 502, 503, 504)) {
+                if (idx < candidates.lastIndex && shouldTryNextModel(e.statusCode, e.message.orEmpty())) {
                     runCatching { Thread.sleep(250L) }
                     continue
                 }
@@ -207,6 +202,13 @@ class LlmApiEngine {
             }
         }
         throw (lastError ?: IllegalStateException("Gemini API yanıt vermedi."))
+    }
+
+    internal fun shouldTryNextModel(statusCode: Int, message: String): Boolean {
+        val msg = message.lowercase()
+        val badKey = msg.contains("api key") || msg.contains("api_key") || msg.contains("permission denied")
+        if (statusCode == 401 || statusCode == 403 || badKey) return false
+        return statusCode in listOf(400, 404, 429, 500, 502, 503, 504)
     }
 
     private fun callGeminiSingleModel(
@@ -239,7 +241,6 @@ class LlmApiEngine {
                 }
             ))
             put("generationConfig", JSONObject().apply {
-                put("temperature", 0.35)
                 put("responseMimeType", "application/json")
                 put("responseSchema", schema)
             })

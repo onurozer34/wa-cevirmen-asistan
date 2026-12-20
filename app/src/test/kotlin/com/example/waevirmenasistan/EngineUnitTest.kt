@@ -223,6 +223,17 @@ class EngineUnitTest {
     }
 
     @Test
+    fun `gemini fallback retries other models but stops on bad api key`() {
+        val engine = com.example.waevirmenasistan.engine.LlmApiEngine()
+        assertTrue(engine.shouldTryNextModel(400, "Unsupported parameter: temperature"))
+        assertTrue(engine.shouldTryNextModel(404, "model not found"))
+        assertTrue(engine.shouldTryNextModel(503, "overloaded"))
+        assertFalse(engine.shouldTryNextModel(400, "API key not valid. Please pass a valid API key."))
+        assertFalse(engine.shouldTryNextModel(403, "permission denied"))
+        assertFalse(engine.shouldTryNextModel(401, "unauthorized"))
+    }
+
+    @Test
     fun `ota url validator enforces https and trusted release hosts`() {
         val cfUrl = GitHubUpdateChecker.validateTrustedOtaUrl(
             "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk"

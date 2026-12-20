@@ -1,8 +1,8 @@
 {
-  "versionCode": 25,
-  "versionName": "2.14",
-  "downloadUrl": "https://github.com/onurozer34/wa-cevirmen-asistan/releases/download/v2.14/WA-Cevirmen-Asistan.apk",
-  "notes": "WhatsApp Ceviri v2.14: R8 temizligi, API 36 guvenlik zırhlandirma (backup/header/receiver/OTA TLS) ve ANR Binder IPC optimizasyonu",
-  "updatedAt": "2026-12-11T18:16:10.590Z",
-  "sizeBytes": 203194
+  "versionCode": 26,
+  "versionName": "2.15",
+  "downloadUrl": "https://github.com/onurozer34/wa-cevirmen-asistan/releases/download/v2.15/WA-Cevirmen-Asistan.apk",
+  "notes": "WhatsApp Ceviri v2.15: Gemini temperature parametresi kaldirildi, model yedekleme zinciri 400 hatalarinda da calisir",
+  "updatedAt": "2026-12-20T19:51:06.940Z",
+  "sizeBytes": 203206
 }
