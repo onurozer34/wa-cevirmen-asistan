@@ -17,6 +17,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.example.waevirmenasistan.data.SettingsRepository
 import com.example.waevirmenasistan.engine.TranslationCoordinator
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
@@ -26,7 +27,8 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
     private lateinit var clipboardManager: ClipboardManager
     private lateinit var keyguardManager: KeyguardManager
 
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(3)
+    private val requestSeq = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var activeOriginalMessage: String = ""
@@ -358,6 +360,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         activeOriginalMessage = focusedMessage
         overlay.showLoading("Çevriliyor ve taslak hazırlanıyor...")
 
+        val seq = requestSeq.incrementAndGet()
         executor.execute {
             try {
                 val outcome = coordinator.translateAndReply(
@@ -368,7 +371,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                     onSettingsRefreshed = { updated -> settingsRepo.save(updated) }
                 )
                 mainHandler.post {
-                    if (!isWhatsAppForeground) return@post
+                    if (!isWhatsAppForeground || seq != requestSeq.get()) return@post
                     activeDetectedLang = outcome.detectedLang
                     activeTurkishTranslation = outcome.turkishTranslation
                     activeForeignReply = outcome.replyInCustomerLanguage
@@ -381,7 +384,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    if (!isWhatsAppForeground) return@post
+                    if (!isWhatsAppForeground || seq != requestSeq.get()) return@post
                     overlay.updateStatus(
                         message = e.message ?: "API çevirisi sırasında hata oluştu.",
                         isError = true
@@ -404,6 +407,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
         overlay.showLoading("Cümle harmanlanıp yeniden hazırlanıyor...")
 
+        val seq = requestSeq.incrementAndGet()
         executor.execute {
             try {
                 val outcome = coordinator.refineWithInstruction(
@@ -418,7 +422,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                     onSettingsRefreshed = { updated -> settingsRepo.save(updated) }
                 )
                 mainHandler.post {
-                    if (!isWhatsAppForeground) return@post
+                    if (!isWhatsAppForeground || seq != requestSeq.get()) return@post
                     activeDetectedLang = outcome.detectedLang
                     if (outcome.turkishTranslation.isNotBlank()) {
                         activeTurkishTranslation = outcome.turkishTranslation
@@ -434,7 +438,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    if (!isWhatsAppForeground) return@post
+                    if (!isWhatsAppForeground || seq != requestSeq.get()) return@post
                     overlay.updateStatus(
                         message = e.message ?: "API talimat işlerken hata oluştu.",
                         isError = true
@@ -450,6 +454,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
         overlay.showLoading("Yalnızca yazdığınız metin çevriliyor...")
 
+        val seq = requestSeq.incrementAndGet()
         executor.execute {
             try {
                 val rawOutcome = coordinator.translateOnlyCustomText(
@@ -458,7 +463,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                     targetLang = targetLang
                 )
                 mainHandler.post {
-                    if (!isWhatsAppForeground) return@post
+                    if (!isWhatsAppForeground || seq != requestSeq.get()) return@post
                     activeForeignReply = rawOutcome.replyInCustomerLanguage
                     activeReplyTurkish = rawOutcome.replyTurkishMeaning.ifBlank { customText }
 
@@ -478,7 +483,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                 }
             } catch (e: Exception) {
                 mainHandler.post {
-                    if (!isWhatsAppForeground) return@post
+                    if (!isWhatsAppForeground || seq != requestSeq.get()) return@post
                     overlay.updateStatus(
                         message = e.message ?: "Doğrudan çeviri sırasında hata oluştu.",
                         isError = true

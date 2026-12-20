@@ -5,6 +5,7 @@ import com.example.waevirmenasistan.data.AppSettings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -47,6 +48,10 @@ object LlmJsonParser {
 
 class LlmApiEngine {
 
+    private companion object {
+        const val MAX_PROMPT_WEBSITE_CHARS = 1_800
+    }
+
     fun testConnection(settings: AppSettings): TranslationOutcome {
         val lightweightSettings = settings.copy(
             businessContext = "",
@@ -57,8 +62,8 @@ class LlmApiEngine {
             messageText = "Hello, are you available tomorrow afternoon?",
             customerName = "Test",
             chatContext = emptyList(),
-            connectTimeoutMs = 15_000,
-            readTimeoutMs = 25_000
+            connectTimeoutMs = 10_000,
+            readTimeoutMs = 18_000
         )
     }
 
@@ -72,8 +77,8 @@ class LlmApiEngine {
         currentReplyTurkish: String? = null,
         targetLang: String? = null,
         directTranslateOnly: Boolean = false,
-        connectTimeoutMs: Int = 20_000,
-        readTimeoutMs: Int = 45_000
+        connectTimeoutMs: Int = 12_000,
+        readTimeoutMs: Int = 22_000
     ): TranslationOutcome {
         val key = settings.apiKey.trim()
         require(key.isNotEmpty()) { "API anahtarı bulunamadı." }
@@ -131,10 +136,10 @@ class LlmApiEngine {
                 bizLines.forEach { appendLine(it) }
             }
             if (settings.websiteKnowledge.isNotBlank()) {
+                val compactKnowledge = trimForPrompt(settings.websiteKnowledge, MAX_PROMPT_WEBSITE_CHARS)
                 appendLine()
-                appendLine("Referans Web Sitesi Bilgileri (${settings.websiteUrl.ifBlank { "Web" }}):")
-                appendLine("Müşteri fiyat, paket, süre veya konum sorduğunda aşağıdaki güncel web sitesi bilgilerini birebir esas al ve tutarları doğru aktar:")
-                appendLine(settings.websiteKnowledge)
+                appendLine("Ek Web Özeti (${settings.websiteUrl.ifBlank { "Web" }}):")
+                appendLine(compactKnowledge)
             }
             appendLine("Kurallar:")
             appendLine("- turkishTranslation alanında YALNIZCA 'SEÇİLEN MÜŞTERİ MESAJI' bölümündeki metni eksiksiz Türkçeye çevir; önceki sohbet geçmişindeki üst mesajları veya işletme sahibinin ('Ben') yazdıklarını ASLA çeviriye katma.")
@@ -191,6 +196,14 @@ class LlmApiEngine {
         message: String
     ) : IllegalStateException(message)
 
+    private fun trimForPrompt(text: String, maxChars: Int): String {
+        val cleaned = text.trim()
+        if (cleaned.length <= maxChars) return cleaned
+        val cut = cleaned.substring(0, maxChars)
+        val lastBreak = cut.lastIndexOf('\n')
+        return (if (lastBreak > maxChars / 2) cut.substring(0, lastBreak) else cut).trim()
+    }
+
     private fun callGemini(
         settings: AppSettings,
         apiKey: String,
@@ -199,20 +212,22 @@ class LlmApiEngine {
         connectTimeoutMs: Int,
         readTimeoutMs: Int
     ): TranslationOutcome {
-        val rawPreferred = settings.model.trim()
-        val preferred = if (rawPreferred.startsWith("gemini-4-", ignoreCase = true)) {
-            rawPreferred
-        } else {
-            AiProvider.GEMINI.defaultModel
-        }
+        val preferred = settings.model.ifBlank { AiProvider.GEMINI.defaultModel }.trim()
         val candidates = listOf(
             preferred,
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
             "gemini-4-hydrogen"
         ).distinct()
 
         var lastError: Exception? = null
-        var timeoutRetries = 0
+        var networkRetries = 0
         for ((idx, model) in candidates.withIndex()) {
+            val attemptReadTimeoutMs = if (model.startsWith("gemini-4-", ignoreCase = true) && idx < candidates.lastIndex) {
+                minOf(readTimeoutMs, 14_000)
+            } else {
+                readTimeoutMs
+            }
             try {
                 return callGeminiSingleModel(
                     model = model,
@@ -220,12 +235,12 @@ class LlmApiEngine {
                     systemInstruction = systemInstruction,
                     userPrompt = userPrompt,
                     connectTimeoutMs = connectTimeoutMs,
-                    readTimeoutMs = readTimeoutMs
+                    readTimeoutMs = attemptReadTimeoutMs
                 )
             } catch (e: HttpStatusException) {
                 lastError = e
                 if (idx < candidates.lastIndex && shouldTryNextModel(e.statusCode, e.message.orEmpty())) {
-                    runCatching { Thread.sleep(250L) }
+                    runCatching { Thread.sleep(200L) }
                     continue
                 }
                 throw e
@@ -235,8 +250,19 @@ class LlmApiEngine {
                     e
                 )
                 lastError = wrapped
-                if (timeoutRetries < 1 && idx < candidates.lastIndex) {
-                    timeoutRetries++
+                if (networkRetries < 2 && idx < candidates.lastIndex) {
+                    networkRetries++
+                    continue
+                }
+                throw wrapped
+            } catch (e: IOException) {
+                val wrapped = IllegalStateException(
+                    "Bağlantı kesildi ($model): ${e.message ?: "Ağ hatası"}.",
+                    e
+                )
+                lastError = wrapped
+                if (networkRetries < 2 && idx < candidates.lastIndex) {
+                    networkRetries++
                     continue
                 }
                 throw wrapped
@@ -247,7 +273,12 @@ class LlmApiEngine {
 
     internal fun thinkingLevelForModel(model: String): String? {
         val m = model.trim().lowercase()
-        return if (m.startsWith("gemini-4-")) "LOW" else null
+        return when {
+            m.startsWith("gemini-3.5-flash-lite") ||
+                m.startsWith("gemini-3.6-flash") -> "MINIMAL"
+            m.startsWith("gemini-4-") -> "LOW"
+            else -> null
+        }
     }
 
     internal fun shouldTryNextModel(statusCode: Int, message: String): Boolean {
@@ -391,7 +422,6 @@ class LlmApiEngine {
             readTimeout = readTimeoutMs
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Connection", "close")
             extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {

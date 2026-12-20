@@ -12,12 +12,13 @@ enum class AiProvider(
     GEMINI(
         id = "gemini",
         label = "Google Gemini API",
-        defaultModel = "gemini-4-hydrogen",
+        defaultModel = "gemini-3.5-flash-lite",
         baseUrl = "https://generativelanguage.googleapis.com/v1beta",
         models = listOf(
-            "gemini-4-hydrogen" to "Gemini 4 Hydrogen (Varsayılan • Önerilen)",
+            "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (En Hızlı • 1-2 sn • Önerilen)",
+            "gemini-3.6-flash" to "Gemini 3.6 Flash (Hızlı & Dengeli)",
+            "gemini-4-hydrogen" to "Gemini 4 Hydrogen (Derin Düşünme • Daha Yavaş)",
             "gemini-4-neon" to "Gemini 4 Neon (Ücretli Plan)",
-            "gemini-4-argon" to "Gemini 4 Argon (Ücretli Plan)",
             "gemini-4-carbon" to "Gemini 4 Carbon (Ücretli Plan)"
         )
     ),
@@ -79,7 +80,7 @@ enum class ReplyTone(val id: String, val label: String) {
 data class AppSettings(
     val provider: AiProvider = AiProvider.GEMINI,
     val apiKey: String = "",
-    val model: String = "gemini-4-hydrogen",
+    val model: String = "gemini-3.5-flash-lite",
     val customBaseUrl: String = "",
     val tone: ReplyTone = ReplyTone.WARM_PROFESSIONAL,
     val businessName: String = DEFAULT_BUSINESS_NAME,
@@ -159,6 +160,16 @@ class SettingsRepository(context: Context) {
         }
 
         var storedModel = prefs.getString("model", provider.defaultModel)?.trim().orEmpty()
+        val migratedFastLite = prefs.getBoolean("model_v219_fast_lite_applied", false)
+        if (!migratedFastLite) {
+            if (provider == AiProvider.GEMINI && (storedModel.isEmpty() || storedModel == "gemini-4-hydrogen")) {
+                storedModel = AiProvider.GEMINI.defaultModel
+            }
+            prefs.edit()
+                .putString("model", storedModel.ifEmpty { provider.defaultModel })
+                .putBoolean("model_v219_fast_lite_applied", true)
+                .apply()
+        }
         if (provider == AiProvider.GEMINI && provider.models.none { it.first == storedModel }) {
             storedModel = AiProvider.GEMINI.defaultModel
             prefs.edit()
@@ -221,6 +232,7 @@ class SettingsRepository(context: Context) {
             .putLong("websiteUpdatedAt", settings.websiteUpdatedAt)
             .putBoolean("instantClickTranslate", settings.instantClickTranslate)
             .putBoolean("instant_v24_default_applied", true)
+            .putBoolean("model_v219_fast_lite_applied", true)
             .putBoolean("assistantActive", settings.assistantActive)
             .apply()
     }

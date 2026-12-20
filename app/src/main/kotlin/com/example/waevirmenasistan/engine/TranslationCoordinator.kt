@@ -15,9 +15,8 @@ class TranslationCoordinator(
         require(settings.hasApiKey()) {
             "API anahtarı girilmemiş. Lütfen uygulamadan API anahtarınızı kaydedin."
         }
-        val activeSettings = ensureWebsiteKnowledge(settings, onSettingsRefreshed)
         return llmEngine.runTurn(
-            settings = activeSettings,
+            settings = settings,
             messageText = messageText,
             customerName = customerName,
             chatContext = chatContext
@@ -38,9 +37,8 @@ class TranslationCoordinator(
         require(settings.hasApiKey()) {
             "API anahtarı girilmemiş. Lütfen uygulamadan API anahtarınızı kaydedin."
         }
-        val activeSettings = ensureWebsiteKnowledge(settings, onSettingsRefreshed)
         return llmEngine.runTurn(
-            settings = activeSettings,
+            settings = settings,
             messageText = messageText,
             customerName = customerName,
             chatContext = chatContext,
@@ -68,21 +66,5 @@ class TranslationCoordinator(
             targetLang = targetLang,
             directTranslateOnly = true
         )
-    }
-
-    private fun ensureWebsiteKnowledge(
-        settings: AppSettings,
-        onSettingsRefreshed: ((AppSettings) -> Unit)?
-    ): AppSettings {
-        if (!settings.needsWebsiteSync()) return settings
-        return runCatching {
-            val extracted = WebsiteKnowledgeFetcher.fetchAndExtract(settings.websiteUrl)
-            val updated = settings.copy(
-                websiteKnowledge = extracted,
-                websiteUpdatedAt = System.currentTimeMillis()
-            )
-            onSettingsRefreshed?.invoke(updated)
-            updated
-        }.getOrDefault(settings)
     }
 }

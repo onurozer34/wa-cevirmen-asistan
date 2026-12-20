@@ -51,10 +51,9 @@ class EngineUnitTest {
         val withKey = AppSettings(provider = AiProvider.GEMINI, apiKey = "AIzaSyTestKey123")
         assertTrue(withKey.hasApiKey())
         assertEquals("Google", withKey.activeBadgeLabel())
-        assertEquals("gemini-4-hydrogen", AiProvider.GEMINI.defaultModel)
-        assertEquals("gemini-4-hydrogen", withKey.model)
-        assertTrue(AiProvider.GEMINI.models.all { it.first.startsWith("gemini-4-") })
-        assertEquals("gemini-4-hydrogen", AiProvider.GEMINI.models.first().first)
+        assertEquals("gemini-3.5-flash-lite", AiProvider.GEMINI.defaultModel)
+        assertEquals("gemini-3.5-flash-lite", withKey.model)
+        assertTrue(AiProvider.GEMINI.models.any { it.first == "gemini-4-hydrogen" })
         assertEquals("Mor Media Works", withKey.businessName)
         assertEquals("https://www.istanbulphotoshoot.com/", withKey.websiteUrl)
         assertTrue(withKey.instantClickTranslate)
@@ -238,14 +237,26 @@ class EngineUnitTest {
     }
 
     @Test
-    fun `gemini thinking level enables low for gemini 4 models only`() {
+    fun `gemini thinking level picks minimal for flash and low for gemini 4`() {
         val engine = com.example.waevirmenasistan.engine.LlmApiEngine()
+        assertEquals("MINIMAL", engine.thinkingLevelForModel("gemini-3.5-flash-lite"))
+        assertEquals("MINIMAL", engine.thinkingLevelForModel("gemini-3.6-flash"))
         assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-hydrogen"))
         assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-neon"))
-        assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-argon"))
         assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-carbon"))
-        assertEquals(null, engine.thinkingLevelForModel("gemini-3.5-flash-lite"))
         assertEquals(null, engine.thinkingLevelForModel("gemini-2.5-flash"))
+    }
+
+    @Test
+    fun `system prompt caps large website knowledge for low latency`() {
+        val engine = com.example.waevirmenasistan.engine.LlmApiEngine()
+        val hugeKnowledge = (1..400).joinToString("\n") { "Package row $it pricing details and info for tourists." }
+        val settings = AppSettings(
+            apiKey = "AIzaSyTestKey123",
+            websiteKnowledge = hugeKnowledge
+        )
+        val prompt = engine.buildSystemPrompt(settings)
+        assertTrue(prompt.length < 4_500)
     }
 
     @Test
