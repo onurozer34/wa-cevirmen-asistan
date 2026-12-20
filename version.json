@@ -1,8 +1,8 @@
 {
-  "versionCode": 28,
-  "versionName": "2.17",
-  "downloadUrl": "https://github.com/onurozer34/wa-cevirmen-asistan/releases/download/v2.17/WA-Cevirmen-Asistan.apk",
-  "notes": "Varsayılan model Gemini 4 Hydrogen (en yeni) olarak güncellendi",
-  "updatedAt": "2026-12-20T23:00:15.780Z",
-  "sizeBytes": 205210
+  "versionCode": 29,
+  "versionName": "2.18",
+  "downloadUrl": "https://github.com/onurozer34/wa-cevirmen-asistan/releases/download/v2.18/WA-Cevirmen-Asistan.apk",
+  "notes": "Eski Gemini modelleri tamamen kaldırıldı; Gemini 4 Hydrogen taban model oldu",
+  "updatedAt": "2026-12-20T23:06:40.631Z",
+  "sizeBytes": 204998
 }

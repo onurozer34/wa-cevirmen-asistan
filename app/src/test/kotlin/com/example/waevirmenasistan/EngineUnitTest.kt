@@ -36,7 +36,7 @@ class EngineUnitTest {
             }
             ```
         """.trimIndent()
-        val parsed = LlmJsonParser.parseOutcome(raw, "Gemini (gemini-3.5-flash-lite)")
+        val parsed = LlmJsonParser.parseOutcome(raw, "Gemini (gemini-4-hydrogen)")
         assertEquals("de", parsed.detectedLang)
         assertEquals("Almanca", parsed.languageNameTr)
         assertTrue(parsed.replyInCustomerLanguage.contains("15:00"))
@@ -53,6 +53,8 @@ class EngineUnitTest {
         assertEquals("Google", withKey.activeBadgeLabel())
         assertEquals("gemini-4-hydrogen", AiProvider.GEMINI.defaultModel)
         assertEquals("gemini-4-hydrogen", withKey.model)
+        assertTrue(AiProvider.GEMINI.models.all { it.first.startsWith("gemini-4-") })
+        assertEquals("gemini-4-hydrogen", AiProvider.GEMINI.models.first().first)
         assertEquals("Mor Media Works", withKey.businessName)
         assertEquals("https://www.istanbulphotoshoot.com/", withKey.websiteUrl)
         assertTrue(withKey.instantClickTranslate)
@@ -236,13 +238,13 @@ class EngineUnitTest {
     }
 
     @Test
-    fun `gemini thinking level selects minimal or low per model family`() {
+    fun `gemini thinking level enables low for gemini 4 models only`() {
         val engine = com.example.waevirmenasistan.engine.LlmApiEngine()
-        assertEquals("MINIMAL", engine.thinkingLevelForModel("gemini-3.5-flash-lite"))
-        assertEquals("MINIMAL", engine.thinkingLevelForModel("gemini-3.6-flash"))
-        assertEquals("LOW", engine.thinkingLevelForModel("gemini-3.8-flash"))
         assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-hydrogen"))
         assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-neon"))
+        assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-argon"))
+        assertEquals("LOW", engine.thinkingLevelForModel("gemini-4-carbon"))
+        assertEquals(null, engine.thinkingLevelForModel("gemini-3.5-flash-lite"))
         assertEquals(null, engine.thinkingLevelForModel("gemini-2.5-flash"))
     }
 

@@ -199,14 +199,15 @@ class LlmApiEngine {
         connectTimeoutMs: Int,
         readTimeoutMs: Int
     ): TranslationOutcome {
-        val preferred = settings.model.ifBlank { AiProvider.GEMINI.defaultModel }.trim()
+        val rawPreferred = settings.model.trim()
+        val preferred = if (rawPreferred.startsWith("gemini-4-", ignoreCase = true)) {
+            rawPreferred
+        } else {
+            AiProvider.GEMINI.defaultModel
+        }
         val candidates = listOf(
             preferred,
-            "gemini-4-hydrogen",
-            "gemini-3.5-flash-lite",
-            "gemini-3.8-flash",
-            "gemini-3.6-flash",
-            "gemini-3.1-flash-lite"
+            "gemini-4-hydrogen"
         ).distinct()
 
         var lastError: Exception? = null
@@ -246,17 +247,7 @@ class LlmApiEngine {
 
     internal fun thinkingLevelForModel(model: String): String? {
         val m = model.trim().lowercase()
-        return when {
-            m.startsWith("gemini-3.5-flash-lite") ||
-                m.startsWith("gemini-3.6-flash") ||
-                m.startsWith("gemini-3.1-flash-lite") ||
-                m.startsWith("gemini-3-flash") -> "MINIMAL"
-            m.startsWith("gemini-3.8-flash") ||
-                m.startsWith("gemini-4-") ||
-                m.startsWith("gemini-3.1-pro") ||
-                m.startsWith("gemini-3-pro") -> "LOW"
-            else -> null
-        }
+        return if (m.startsWith("gemini-4-")) "LOW" else null
     }
 
     internal fun shouldTryNextModel(statusCode: Int, message: String): Boolean {

@@ -15,11 +15,10 @@ enum class AiProvider(
         defaultModel = "gemini-4-hydrogen",
         baseUrl = "https://generativelanguage.googleapis.com/v1beta",
         models = listOf(
-            "gemini-4-hydrogen" to "Gemini 4 Hydrogen (En Yeni • Önerilen)",
-            "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (En Ucuz & Hızlı)",
-            "gemini-3.8-flash" to "Gemini 3.8 Flash",
-            "gemini-3.6-flash" to "Gemini 3.6 Flash",
-            "gemini-4-neon" to "Gemini 4 Neon (Ücretli Plan)"
+            "gemini-4-hydrogen" to "Gemini 4 Hydrogen (Varsayılan • Önerilen)",
+            "gemini-4-neon" to "Gemini 4 Neon (Ücretli Plan)",
+            "gemini-4-argon" to "Gemini 4 Argon (Ücretli Plan)",
+            "gemini-4-carbon" to "Gemini 4 Carbon (Ücretli Plan)"
         )
     ),
     OPENAI(
@@ -46,10 +45,10 @@ enum class AiProvider(
     OPENROUTER(
         id = "openrouter",
         label = "OpenRouter",
-        defaultModel = "google/gemini-2.5-flash",
+        defaultModel = "google/gemini-4-hydrogen",
         baseUrl = "https://openrouter.ai/api/v1",
         models = listOf(
-            "google/gemini-2.5-flash" to "Gemini 2.5 Flash",
+            "google/gemini-4-hydrogen" to "Gemini 4 Hydrogen",
             "openai/gpt-4o-mini" to "GPT-4o Mini"
         )
     ),
@@ -160,16 +159,10 @@ class SettingsRepository(context: Context) {
         }
 
         var storedModel = prefs.getString("model", provider.defaultModel)?.trim().orEmpty()
-        val migratedGemini4 = prefs.getBoolean("model_v217_gemini4_hydrogen_applied", false)
-        if (!migratedGemini4) {
-            if (provider == AiProvider.GEMINI &&
-                (storedModel.isEmpty() || storedModel == "gemini-3.5-flash-lite" || storedModel.startsWith("gemini-2."))
-            ) {
-                storedModel = AiProvider.GEMINI.defaultModel
-            }
+        if (provider == AiProvider.GEMINI && provider.models.none { it.first == storedModel }) {
+            storedModel = AiProvider.GEMINI.defaultModel
             prefs.edit()
-                .putString("model", storedModel.ifEmpty { provider.defaultModel })
-                .putBoolean("model_v217_gemini4_hydrogen_applied", true)
+                .putString("model", storedModel)
                 .apply()
         }
         val effectiveModel = storedModel.ifEmpty { provider.defaultModel }
@@ -228,7 +221,6 @@ class SettingsRepository(context: Context) {
             .putLong("websiteUpdatedAt", settings.websiteUpdatedAt)
             .putBoolean("instantClickTranslate", settings.instantClickTranslate)
             .putBoolean("instant_v24_default_applied", true)
-            .putBoolean("model_v217_gemini4_hydrogen_applied", true)
             .putBoolean("assistantActive", settings.assistantActive)
             .apply()
     }

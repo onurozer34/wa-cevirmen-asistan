@@ -9,8 +9,8 @@ android {
     applicationId = "com.waai.translator"
     minSdk = 24
     targetSdk = 36
-    versionCode = 28
-    versionName = "2.17"
+    versionCode = 29
+    versionName = "2.18"
   }
 
   buildTypes {
