@@ -12,13 +12,13 @@ enum class AiProvider(
     GEMINI(
         id = "gemini",
         label = "Google Gemini API",
-        defaultModel = "gemini-3.5-flash-lite",
+        defaultModel = "gemini-4-hydrogen",
         baseUrl = "https://generativelanguage.googleapis.com/v1beta",
         models = listOf(
-            "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (En Stabil)",
-            "gemini-3.6-flash" to "Gemini 3.6 Flash (Dengeli)",
+            "gemini-4-hydrogen" to "Gemini 4 Hydrogen (En Yeni • Önerilen)",
+            "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (En Ucuz & Hızlı)",
             "gemini-3.8-flash" to "Gemini 3.8 Flash",
-            "gemini-4-hydrogen" to "Gemini 4 Hydrogen",
+            "gemini-3.6-flash" to "Gemini 3.6 Flash",
             "gemini-4-neon" to "Gemini 4 Neon (Ücretli Plan)"
         )
     ),
@@ -80,7 +80,7 @@ enum class ReplyTone(val id: String, val label: String) {
 data class AppSettings(
     val provider: AiProvider = AiProvider.GEMINI,
     val apiKey: String = "",
-    val model: String = "gemini-3.5-flash-lite",
+    val model: String = "gemini-4-hydrogen",
     val customBaseUrl: String = "",
     val tone: ReplyTone = ReplyTone.WARM_PROFESSIONAL,
     val businessName: String = DEFAULT_BUSINESS_NAME,
@@ -159,10 +159,25 @@ class SettingsRepository(context: Context) {
             prefs.getBoolean("instantClickTranslate", true)
         }
 
+        var storedModel = prefs.getString("model", provider.defaultModel)?.trim().orEmpty()
+        val migratedGemini4 = prefs.getBoolean("model_v217_gemini4_hydrogen_applied", false)
+        if (!migratedGemini4) {
+            if (provider == AiProvider.GEMINI &&
+                (storedModel.isEmpty() || storedModel == "gemini-3.5-flash-lite" || storedModel.startsWith("gemini-2."))
+            ) {
+                storedModel = AiProvider.GEMINI.defaultModel
+            }
+            prefs.edit()
+                .putString("model", storedModel.ifEmpty { provider.defaultModel })
+                .putBoolean("model_v217_gemini4_hydrogen_applied", true)
+                .apply()
+        }
+        val effectiveModel = storedModel.ifEmpty { provider.defaultModel }
+
         return AppSettings(
             provider = provider,
             apiKey = prefs.getString("apiKey", "") ?: "",
-            model = prefs.getString("model", provider.defaultModel) ?: provider.defaultModel,
+            model = effectiveModel,
             customBaseUrl = prefs.getString("customBaseUrl", "") ?: "",
             tone = ReplyTone.fromId(prefs.getString("tone", ReplyTone.WARM_PROFESSIONAL.id)),
             businessName = AppSettings.DEFAULT_BUSINESS_NAME,
@@ -213,6 +228,7 @@ class SettingsRepository(context: Context) {
             .putLong("websiteUpdatedAt", settings.websiteUpdatedAt)
             .putBoolean("instantClickTranslate", settings.instantClickTranslate)
             .putBoolean("instant_v24_default_applied", true)
+            .putBoolean("model_v217_gemini4_hydrogen_applied", true)
             .putBoolean("assistantActive", settings.assistantActive)
             .apply()
     }

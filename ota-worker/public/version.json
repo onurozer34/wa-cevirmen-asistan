@@ -1,8 +1,8 @@
 {
-  "versionCode": 27,
-  "versionName": "2.16",
+  "versionCode": 28,
+  "versionName": "2.17",
   "downloadUrl": "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk",
-  "notes": "API zaman aşımı düzeltmesi (thinkingConfig + timeout fallback) ve Test Et sonuç popup'ı",
-  "updatedAt": "2026-12-20T22:54:20.808Z",
-  "sizeBytes": 205070
+  "notes": "Varsayılan model Gemini 4 Hydrogen (en yeni) olarak güncellendi",
+  "updatedAt": "2026-12-20T23:00:15.780Z",
+  "sizeBytes": 205210
 }
