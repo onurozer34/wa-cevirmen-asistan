@@ -5,11 +5,13 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
+    <!-- Back-Right Global Chat Bubble Silhouette (cut out behind front bubble) -->
     <path
         android:fillColor="#000000"
-        android:pathData="M48,29 H75 C78.87,29 82,32.13 82,36 V54 C82,57.87 78.87,61 75,61 H72 L79,68 L65,61 H69 V52 C69,47.03 64.97,43 60,43 H41 V36 C41,32.13 44.13,29 48,29 Z" />
+        android:pathData="M51,26 H75 C78.87,26 82,29.13 82,33 V51 C82,54.87 78.87,58 75,58 H73 L80,65 L68,58.9 V53 C68,48.03 63.97,44 59,44 H44 V33 C44,29.13 47.13,26 51,26 Z" />
 
+    <!-- Front-Left Chat Bubble Silhouette -->
     <path
         android:fillColor="#000000"
-        android:pathData="M33,45 H60 C63.87,45 67,48.13 67,52 V69 C67,72.87 63.87,76 60,76 H42 L29,83 L34,76 H33 C29.13,76 26,72.87 26,69 V52 C26,48.13 29.13,45 33,45 Z" />
+        android:pathData="M33,46 H59 C62.87,46 66,49.13 66,53 V70 C66,73.87 62.87,77 59,77 H41 L28,84 L33,77 H33 C29.13,77 26,73.87 26,70 V53 C26,49.13 29.13,46 33,46 Z" />
 </vector>

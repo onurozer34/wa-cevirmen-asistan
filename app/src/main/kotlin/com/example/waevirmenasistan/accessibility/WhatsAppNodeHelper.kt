@@ -12,6 +12,53 @@ object WhatsAppNodeHelper {
     private val SYSTEM_BANNER_REGEX = Regex("(uçtan uca şifrel|end-to-end encrypted|okunmamış mesaj|unread message)", RegexOption.IGNORE_CASE)
     private val SELECTION_COUNT_REGEX = Regex("^\\d{1,3}$")
     private val WHATSAPP_COPY_PREFIX_REGEX = Regex("^\\[\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?\\s+\\d{1,2}:\\d{2}(?:\\s?(?:AM|PM|ÖÖ|ÖS))?]\\s+[^:\\n]{1,60}:\\s*", RegexOption.IGNORE_CASE)
+    private val TELEGRAM_PREFIX_REGEX = Regex("^(?:gelen mesaj|gönderilen mesaj|received message|sent message|forwarded message|iletildi|mesaj)[,:\\s]+", RegexOption.IGNORE_CASE)
+    private val TELEGRAM_TRAILING_META_REGEX = Regex("(?:[,\\s]+(?:\\d{1,2}:\\d{2}(?:\\s?(?:am|pm|öö|ös))?|okundu|iletildi|gönderildi|düzenlendi|görüldü|read|delivered|sent|edited|seen))+\\s*$", RegexOption.IGNORE_CASE)
+
+    private val TELEGRAM_PACKAGES = setOf(
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.thunderdog.challegram"
+    )
+    private val SOCIAL_FEED_PACKAGES = setOf(
+        "com.instagram.android",
+        "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill"
+    )
+    private val KNOWN_COMPOSE_IDS = listOf(
+        "com.whatsapp:id/entry",
+        "com.whatsapp.w4b:id/entry",
+        "com.instagram.android:id/row_thread_composer_edittext",
+        "com.google.android.apps.messaging:id/compose_message_text",
+        "com.samsung.android.messaging:id/message_edit_text",
+        "org.thoughtcrime.securesms:id/embedded_text_editor",
+        "com.viber.voip:id/send_text",
+        "jp.naver.line.android:id/chathistory_message_edit"
+    )
+    private val NON_COMPOSE_KEYWORDS = listOf("search", "ara", "comment", "yorum", "caption", "filter")
+    private val SOCIAL_DM_HINT_KEYWORDS = listOf("mesaj", "message", "yaz", "write", "send", "gönder", "dm", "chat")
+
+    fun isTelegramPackage(pkg: String?): Boolean = pkg?.lowercase() in TELEGRAM_PACKAGES
+    fun isSocialFeedPackage(pkg: String?): Boolean = pkg?.lowercase() in SOCIAL_FEED_PACKAGES
+    fun isWhatsAppPackage(pkg: String?): Boolean = pkg.equals("com.whatsapp", true) || pkg.equals("com.whatsapp.w4b", true)
+
+    fun cleanTelegramCellText(raw: String?): Pair<String, Boolean>? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.length < 2) return null
+        val lower = trimmed.lowercase()
+        val isOutgoing = lower.contains("gönderilen mesaj") ||
+            lower.contains("sent message") ||
+            lower.contains("outgoing") ||
+            lower.contains(", gönderildi") ||
+            lower.contains(", okundu") ||
+            lower.contains(", read") ||
+            lower.contains(", delivered")
+
+        var body = TELEGRAM_PREFIX_REGEX.replace(trimmed, "").trim()
+        body = TELEGRAM_TRAILING_META_REGEX.replace(body, "").trim()
+        val cleaned = cleanMessageCandidate(body) ?: return null
+        return cleaned to isOutgoing
+    }
 
     data class TappedMessage(
         val text: String,
@@ -19,23 +66,47 @@ object WhatsAppNodeHelper {
         val isOutgoing: Boolean = false
     )
 
-    fun findComposeInput(root: AccessibilityNodeInfo?, screenHeight: Int, screenWidth: Int): AccessibilityNodeInfo? {
+    fun findComposeInput(
+        root: AccessibilityNodeInfo?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
+    ): AccessibilityNodeInfo? {
         if (root == null) return null
 
-        val directIds = listOf("com.whatsapp:id/entry", "com.whatsapp.w4b:id/entry")
-        for (id in directIds) {
+        for (id in KNOWN_COMPOSE_IDS) {
             val found = root.findAccessibilityNodeInfosByViewId(id)
             if (!found.isNullOrEmpty()) {
                 return found.firstOrNull { it.isEditable } ?: found.firstOrNull()
             }
         }
 
+        val isSocial = isSocialFeedPackage(packageName)
         val candidates = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, 1200) { node ->
             if (node.isEditable && node.className?.toString()?.contains("EditText") == true) {
                 val rect = Rect()
                 node.getBoundsInScreen(rect)
-                if (rect.bottom > (screenHeight * 0.45).toInt() && rect.width() > (screenWidth * 0.28).toInt()) {
+                if (rect.bottom > (screenHeight * 0.45).toInt() &&
+                    rect.top > (screenHeight * 0.30).toInt() &&
+                    rect.width() > (screenWidth * 0.24).toInt()
+                ) {
+                    val viewId = node.viewIdResourceName?.lowercase().orEmpty()
+                    val hint = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        node.hintText?.toString()?.lowercase().orEmpty()
+                    } else {
+                        ""
+                    }
+                    val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+                    val txt = node.text?.toString()?.lowercase().orEmpty()
+                    val combinedMeta = "$viewId $hint $desc $txt"
+
+                    if (NON_COMPOSE_KEYWORDS.any { combinedMeta.contains(it) }) {
+                        return@collectNodes
+                    }
+                    if (isSocial && SOCIAL_DM_HINT_KEYWORDS.none { combinedMeta.contains(it) }) {
+                        return@collectNodes
+                    }
                     candidates.add(node)
                 }
             }
@@ -47,21 +118,29 @@ object WhatsAppNodeHelper {
         }
     }
 
-    fun isInChatScreen(root: AccessibilityNodeInfo?, screenHeight: Int, screenWidth: Int): Boolean {
+    fun isInChatScreen(
+        root: AccessibilityNodeInfo?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
+    ): Boolean {
         if (root == null) return false
-        if (findComposeInput(root, screenHeight, screenWidth) != null) return true
+        if (findComposeInput(root, screenHeight, screenWidth, packageName) != null) return true
 
-        val chatIndicators = listOf(
-            "com.whatsapp:id/conversation_contact_name",
-            "com.whatsapp.w4b:id/conversation_contact_name",
-            "com.whatsapp:id/voice_note_btn",
-            "com.whatsapp.w4b:id/voice_note_btn",
-            "com.whatsapp:id/input_attach_button",
-            "com.whatsapp.w4b:id/input_attach_button"
-        )
-        return chatIndicators.any { id ->
-            !root.findAccessibilityNodeInfosByViewId(id).isNullOrEmpty()
+        if (packageName == null || isWhatsAppPackage(packageName)) {
+            val chatIndicators = listOf(
+                "com.whatsapp:id/conversation_contact_name",
+                "com.whatsapp.w4b:id/conversation_contact_name",
+                "com.whatsapp:id/voice_note_btn",
+                "com.whatsapp.w4b:id/voice_note_btn",
+                "com.whatsapp:id/input_attach_button",
+                "com.whatsapp.w4b:id/input_attach_button"
+            )
+            return chatIndicators.any { id ->
+                !root.findAccessibilityNodeInfosByViewId(id).isNullOrEmpty()
+            }
         }
+        return false
     }
 
     fun isSelectionModeActive(root: AccessibilityNodeInfo?, screenHeight: Int): Boolean {
@@ -99,9 +178,14 @@ object WhatsAppNodeHelper {
         return foundCountTitle
     }
 
-    private fun getMessageAreaBounds(root: AccessibilityNodeInfo?, screenHeight: Int, screenWidth: Int): Pair<Int, Int> {
+    private fun getMessageAreaBounds(
+        root: AccessibilityNodeInfo?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
+    ): Pair<Int, Int> {
         val headerBottom = (screenHeight * 0.10).toInt()
-        val composeNode = findComposeInput(root, screenHeight, screenWidth)
+        val composeNode = findComposeInput(root, screenHeight, screenWidth, packageName)
         val composeTop = if (composeNode != null) {
             val r = Rect()
             composeNode.getBoundsInScreen(r)
@@ -145,11 +229,12 @@ object WhatsAppNodeHelper {
         source: AccessibilityNodeInfo?,
         root: AccessibilityNodeInfo?,
         screenHeight: Int,
-        screenWidth: Int
+        screenWidth: Int,
+        packageName: String? = null
     ): TappedMessage? {
         if (source == null) return null
 
-        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth)
+        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth, packageName)
         val srcRect = Rect()
         source.getBoundsInScreen(srcRect)
 
@@ -177,6 +262,11 @@ object WhatsAppNodeHelper {
             }
         }
 
+        // 1b. Telegram custom ChatMessageCell check directly on source
+        if (isTelegramPackage(packageName)) {
+            extractCustomCellMessage(source, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
+        }
+
         // 2. Priority check for WhatsApp's known message_text / caption view IDs inside tapped bubble
         findPreferredMessageNode(source, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
 
@@ -193,13 +283,53 @@ object WhatsAppNodeHelper {
             parent.getBoundsInScreen(pRect)
             if (pRect.height() > (screenHeight * 0.55).toInt()) break
 
+            if (isTelegramPackage(packageName)) {
+                extractCustomCellMessage(parent, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
+            }
             findPreferredMessageNode(parent, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
             findMessageTextInside(parent, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
             parent = parent.parent
             depth++
         }
 
+        // 5. Generic custom-cell fallback (e.g. non-standard chat bubbles exposing text/contentDescription)
+        var fallbackNode: AccessibilityNodeInfo? = source
+        var fbDepth = 0
+        while (fallbackNode != null && fbDepth < 3) {
+            val fbClass = fallbackNode.className?.toString().orEmpty()
+            if (fbClass.contains("RecyclerView") || fbClass.contains("ListView")) break
+            val fbRect = Rect()
+            fallbackNode.getBoundsInScreen(fbRect)
+            if (fbRect.height() > (screenHeight * 0.55).toInt()) break
+            extractCustomCellMessage(fallbackNode, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
+            fallbackNode = fallbackNode.parent
+            fbDepth++
+        }
+
         return null
+    }
+
+    private fun extractCustomCellMessage(
+        node: AccessibilityNodeInfo,
+        minTop: Int,
+        maxBottom: Int,
+        screenWidth: Int,
+        screenHeight: Int
+    ): TappedMessage? {
+        if (node.isEditable || isNonMessageViewId(node.viewIdResourceName)) return null
+        val cls = node.className?.toString().orEmpty()
+        if (cls.contains("RecyclerView") || cls.contains("ListView")) return null
+        val r = Rect()
+        node.getBoundsInScreen(r)
+        if (r.height() > (screenHeight * 0.55).toInt() || r.bottom < minTop || r.top > maxBottom || r.height() <= 6) {
+            return null
+        }
+        val raw = node.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+            ?: return null
+        val (cleaned, markedOutgoing) = cleanTelegramCellText(raw) ?: return null
+        val boundsOutgoing = r.width() < (screenWidth * 0.90).toInt() && isOutgoingBounds(r.left, r.right, screenWidth)
+        return TappedMessage(cleaned, r, isOutgoing = markedOutgoing || boundsOutgoing)
     }
 
     fun extractSelectedIncomingMessages(
@@ -301,15 +431,18 @@ object WhatsAppNodeHelper {
         root: AccessibilityNodeInfo?,
         screenHeight: Int,
         screenWidth: Int,
-        limit: Int = 4
+        limit: Int = 4,
+        packageName: String? = null
     ): List<TappedMessage> {
         if (root == null) return emptyList()
-        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth)
+        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth, packageName)
+        val isTg = isTelegramPackage(packageName)
         val seen = LinkedHashSet<String>()
         val incoming = mutableListOf<TappedMessage>()
 
         collectNodes(root, 1200) { node ->
-            if (node.className?.toString()?.contains("TextView") == true && !isNonMessageViewId(node.viewIdResourceName)) {
+            val cls = node.className?.toString().orEmpty()
+            if (cls.contains("TextView") && !isNonMessageViewId(node.viewIdResourceName)) {
                 val cleaned = cleanMessageCandidate(node.text?.toString())
                 if (cleaned != null) {
                     val rect = Rect()
@@ -321,13 +454,24 @@ object WhatsAppNodeHelper {
                         }
                     }
                 }
+            } else if (isTg) {
+                extractCustomCellMessage(node, minTop, maxBottom, screenWidth, screenHeight)?.let { msg ->
+                    if (!msg.isOutgoing && seen.add(msg.text)) {
+                        incoming.add(msg)
+                    }
+                }
             }
         }
         return incoming.sortedBy { it.bounds.bottom }.takeLast(limit)
     }
 
-    fun findLatestIncomingMessage(root: AccessibilityNodeInfo?, screenHeight: Int, screenWidth: Int): TappedMessage? {
-        return findVisibleIncomingMessages(root, screenHeight, screenWidth, limit = 1).lastOrNull()
+    fun findLatestIncomingMessage(
+        root: AccessibilityNodeInfo?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
+    ): TappedMessage? {
+        return findVisibleIncomingMessages(root, screenHeight, screenWidth, limit = 1, packageName = packageName).lastOrNull()
     }
 
     fun formatSelectedMessages(messages: List<TappedMessage>): String {
@@ -381,14 +525,17 @@ object WhatsAppNodeHelper {
         root: AccessibilityNodeInfo?,
         screenHeight: Int,
         screenWidth: Int,
-        limit: Int = 6
+        limit: Int = 6,
+        packageName: String? = null
     ): List<ChatTurn> {
         if (root == null) return emptyList()
-        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth)
+        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth, packageName)
+        val isTg = isTelegramPackage(packageName)
         val items = mutableListOf<Pair<Int, ChatTurn>>()
 
         collectNodes(root, 1200) { node ->
-            if (node.className?.toString()?.contains("TextView") == true && !isNonMessageViewId(node.viewIdResourceName)) {
+            val cls = node.className?.toString().orEmpty()
+            if (cls.contains("TextView") && !isNonMessageViewId(node.viewIdResourceName)) {
                 val cleaned = cleanMessageCandidate(node.text?.toString())
                 if (cleaned != null) {
                     val rect = Rect()
@@ -397,6 +544,10 @@ object WhatsAppNodeHelper {
                         val isMe = isOutgoingNode(node, rect, screenWidth, screenHeight)
                         items.add(rect.top to ChatTurn(senderMe = isMe, text = cleaned.take(500)))
                     }
+                }
+            } else if (isTg) {
+                extractCustomCellMessage(node, minTop, maxBottom, screenWidth, screenHeight)?.let { msg ->
+                    items.add(msg.bounds.top to ChatTurn(senderMe = msg.isOutgoing, text = msg.text.take(500)))
                 }
             }
         }
@@ -412,9 +563,10 @@ object WhatsAppNodeHelper {
         root: AccessibilityNodeInfo?,
         replyText: String,
         screenHeight: Int,
-        screenWidth: Int
+        screenWidth: Int,
+        packageName: String? = null
     ): Boolean {
-        val inputNode = findComposeInput(root, screenHeight, screenWidth) ?: return false
+        val inputNode = findComposeInput(root, screenHeight, screenWidth, packageName) ?: return false
         inputNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, replyText)

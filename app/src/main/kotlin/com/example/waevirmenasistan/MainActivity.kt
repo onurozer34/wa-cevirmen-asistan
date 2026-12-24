@@ -3,6 +3,7 @@ package com.example.waevirmenasistan
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.view.WindowInsets
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -23,6 +25,7 @@ import com.example.waevirmenasistan.data.AiProvider
 import com.example.waevirmenasistan.data.AppSettings
 import com.example.waevirmenasistan.data.ReplyTone
 import com.example.waevirmenasistan.data.SettingsRepository
+import com.example.waevirmenasistan.data.SupportedChatApp
 import com.example.waevirmenasistan.engine.LlmApiEngine
 import com.example.waevirmenasistan.engine.WebsiteKnowledgeFetcher
 import com.example.waevirmenasistan.update.GitHubUpdateChecker
@@ -41,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var btnToggleActive: Button
     private lateinit var btnEnableAccess: Button
     private lateinit var btnOpenWhatsApp: Button
+    private lateinit var appsGridContainer: LinearLayout
 
     private lateinit var spnProvider: Spinner
     private lateinit var customUrlContainer: LinearLayout
@@ -71,6 +75,7 @@ class MainActivity : Activity() {
     private var waitingInstallPermission: Boolean = false
     private var isPopulatingForm: Boolean = false
     private var activeTestDialog: AlertDialog? = null
+    private val selectedApps = LinkedHashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -155,6 +160,7 @@ class MainActivity : Activity() {
         btnToggleActive = findViewById(R.id.btnToggleActive)
         btnEnableAccess = findViewById(R.id.btnEnableAccess)
         btnOpenWhatsApp = findViewById(R.id.btnOpenWhatsApp)
+        appsGridContainer = findViewById(R.id.appsGridContainer)
 
         spnProvider = findViewById(R.id.spnProvider)
         customUrlContainer = findViewById(R.id.customUrlContainer)
@@ -189,7 +195,7 @@ class MainActivity : Activity() {
             }
             currentVersionName = vName
             currentVersionCode = vCode.toInt()
-            txtVersionFooter.text = "WhatsApp Çeviri • Sürüm $vName"
+            txtVersionFooter.text = "Chat Translate • Sürüm $vName"
         }
     }
 
@@ -219,6 +225,10 @@ class MainActivity : Activity() {
         edtBusinessContext.setText(s.businessContext)
         spnTone.setSelection(ReplyTone.entries.indexOf(s.tone).coerceAtLeast(0))
         swInstantClick.isChecked = s.instantClickTranslate
+
+        selectedApps.clear()
+        selectedApps.addAll(s.enabledApps)
+        renderSupportedAppsGrid()
 
         if (s.websiteKnowledge.isNotBlank()) {
             txtWebsiteStatus.visibility = View.VISIBLE
@@ -276,8 +286,96 @@ class MainActivity : Activity() {
             websiteKnowledge = cachedWebsiteKnowledge,
             websiteUpdatedAt = cachedWebsiteUpdatedAt,
             instantClickTranslate = swInstantClick.isChecked,
-            assistantActive = repo.isAssistantActive()
+            assistantActive = repo.isAssistantActive(),
+            enabledApps = selectedApps.toSet()
         )
+    }
+
+    private fun renderSupportedAppsGrid() {
+        appsGridContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        val rowHeightPx = (36 * density).toInt()
+        val rowGapPx = (4 * density).toInt()
+        val purpleTint = ColorStateList.valueOf(Color.parseColor("#69416F"))
+
+        val apps = SupportedChatApp.entries
+        for (i in apps.indices step 2) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    rowHeightPx
+                ).apply {
+                    if (i > 0) topMargin = rowGapPx
+                }
+            }
+            for (j in 0..1) {
+                val app = apps.getOrNull(i + j)
+                if (app != null) {
+                    val cb = CheckBox(this).apply {
+                        text = app.label
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#1A1A1A"))
+                        buttonTintList = purpleTint
+                        isChecked = selectedApps.contains(app.id)
+                        maxLines = 1
+                        layoutParams = LinearLayout.LayoutParams(
+                            0,
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            1f
+                        ).apply {
+                            if (j == 1) marginStart = (6 * density).toInt()
+                        }
+                        setOnCheckedChangeListener { _, checked ->
+                            if (checked) {
+                                selectedApps.add(app.id)
+                            } else {
+                                selectedApps.remove(app.id)
+                            }
+                            repo.saveEnabledApps(selectedApps)
+                        }
+                    }
+                    row.addView(cb)
+                } else {
+                    val spacer = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                    }
+                    row.addView(spacer)
+                }
+            }
+            appsGridContainer.addView(row)
+        }
+    }
+
+    private fun openInstalledChatApp() {
+        val candidates = SupportedChatApp.entries.filter { selectedApps.contains(it.id) }
+            .ifEmpty { SupportedChatApp.entries }
+        val installed = candidates.mapNotNull { app ->
+            val launch = app.packages.firstNotNullOfOrNull { pkg ->
+                packageManager.getLaunchIntentForPackage(pkg)
+            }
+            if (launch != null) app to launch else null
+        }
+        when {
+            installed.isEmpty() -> {
+                showStatus("Cihazda desteklenen bir sohbet uygulaması bulunamadı.", isError = true)
+            }
+            installed.size == 1 -> {
+                val intent = installed.first().second.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            }
+            else -> {
+                val labels = installed.map { it.first.label }.toTypedArray()
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("Sohbet Uygulaması Aç")
+                    .setItems(labels) { _, which ->
+                        val intent = installed[which].second.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                    }
+                    .setNegativeButton("İptal", null)
+                    .show()
+            }
+        }
     }
 
     private fun setupActions() {
@@ -318,14 +416,7 @@ class MainActivity : Activity() {
         }
 
         btnOpenWhatsApp.setOnClickListener {
-            val launch = packageManager.getLaunchIntentForPackage("com.whatsapp")
-                ?: packageManager.getLaunchIntentForPackage("com.whatsapp.w4b")
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(launch)
-            } else {
-                showStatus("Cihazda WhatsApp veya WhatsApp Business bulunamadı.", isError = true)
-            }
+            openInstalledChatApp()
         }
 
         btnOtaAction.setOnClickListener {
@@ -354,7 +445,7 @@ class MainActivity : Activity() {
                 syncWebsiteAndSave(s)
             } else {
                 repo.save(s)
-                showStatus("Ayarlar kaydedildi. WhatsApp'ta anında aktif olacaktır.", isError = false)
+                showStatus("Ayarlar kaydedildi. Seçili sohbet uygulamalarında anında aktif olacaktır.", isError = false)
             }
         }
 
@@ -471,9 +562,9 @@ class MainActivity : Activity() {
             btnToggleActive.setTextColor(Color.WHITE)
             btnToggleActive.text = "İzni Aç ve Başlat"
         } else if (isActive) {
-            txtServiceStatusTitle.text = "Asistan Aktif — WhatsApp'ta Çalışıyor"
+            txtServiceStatusTitle.text = "Asistan Aktif — Sohbetlerde Çalışıyor"
             txtServiceStatusTitle.setTextColor(Color.parseColor("#69416F"))
-            txtServiceStatusDesc.text = "WhatsApp içinde çeviri açık. İşiniz bitince Çeviriyi Durdur'a basıp tamamen kapatabilirsiniz."
+            txtServiceStatusDesc.text = "Seçili sohbet uygulamalarında çeviri açık. İşiniz bitince Çeviriyi Durdur'a basıp tamamen kapatabilirsiniz."
             btnEnableAccess.setBackgroundResource(R.drawable.bg_btn_secondary)
             btnEnableAccess.setTextColor(Color.parseColor("#1A1A1A"))
             btnToggleActive.setBackgroundResource(R.drawable.bg_btn_primary)
@@ -482,7 +573,7 @@ class MainActivity : Activity() {
         } else {
             txtServiceStatusTitle.text = "Asistan Beklemede (Kapalı)"
             txtServiceStatusTitle.setTextColor(Color.parseColor("#1A1A1A"))
-            txtServiceStatusDesc.text = "Kapalıyken WhatsApp'ta simge görünmez ve çalışmaz. Sadece ihtiyacınız olduğunda başlatın."
+            txtServiceStatusDesc.text = "Kapalıyken sohbet uygulamalarında simge görünmez ve çalışmaz. Sadece ihtiyacınız olduğunda başlatın."
             btnEnableAccess.setBackgroundResource(R.drawable.bg_btn_secondary)
             btnEnableAccess.setTextColor(Color.parseColor("#1A1A1A"))
             btnToggleActive.setBackgroundResource(R.drawable.bg_btn_purple)

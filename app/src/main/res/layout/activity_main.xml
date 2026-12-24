@@ -65,7 +65,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="1. WHATSAPP ERİŞİM İZNİ VE GÜNCELLEME"
+                    android:text="1. ERİŞİM İZNİ VE GÜNCELLEME"
                     android:textColor="#69416F"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -85,7 +85,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
-                    android:text="WhatsApp içinde mesaja dokununca Çeviri butonu ve üst ekranın görünmesi için izni açın."
+                    android:text="Sohbet uygulamalarında mesaja dokununca çeviri penceresinin açılması için izni açın."
                     android:textColor="#B31A1A1A"
                     android:textSize="12sp" />
 
@@ -145,7 +145,7 @@
                         android:maxLines="1"
                         android:paddingStart="6dp"
                         android:paddingEnd="6dp"
-                        android:text="WhatsApp"
+                        android:text="Sohbet Aç"
                         android:textAllCaps="false"
                         android:textColor="#1A1A1A"
                         android:textSize="12sp"
@@ -170,7 +170,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 2. Engine & API Settings Card -->
+            <!-- 2. Supported Chat Apps Selector Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -182,7 +182,40 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="2. API AYARLARI"
+                    android:text="2. DESTEKLENEN UYGULAMALAR (10)"
+                    android:textColor="#69416F"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:text="Yüzen asistan yalnızca açık olan uygulamalarda görünür."
+                    android:textColor="#B31A1A1A"
+                    android:textSize="11.5sp" />
+
+                <LinearLayout
+                    android:id="@+id/appsGridContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- 3. Engine & API Settings Card -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="11dp"
+                android:background="@drawable/bg_overlay_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="3. API AYARLARI"
                     android:textColor="#69416F"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -313,7 +346,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 3. Business Persona & Behavior Card -->
+            <!-- 4. Business Persona & Behavior Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -325,7 +358,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="3. İŞLETME KİMLİĞİ VE DAVRANIŞ"
+                    android:text="4. İŞLETME KİMLİĞİ VE DAVRANIŞ"
                     android:textColor="#69416F"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -466,7 +499,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="1. Yukarıdan Ayarlar butonuyla Erişilebilirlik iznini açıp API anahtarınızı kaydedin ve WhatsApp ile sohbete geçin.\n2. Yabancı müşterinin mesajına dokunun; anında çeviri ve yanıt önerisi üst pencerede açılır.\n3. Üst pencereden çeviriyi okuyup cevabı inceleyin; düzenleme gerekiyorsa yazıp Uygula'ya basın, onayladığınızda aşağı okla WhatsApp kutusuna aktarın."
+                    android:text="1. Yukarıdan Ayarlar butonuyla Erişilebilirlik iznini açıp API anahtarınızı kaydedin ve sohbet uygulamalarından dilediğinizi seçin.\n2. WhatsApp, Telegram, Instagram, Messenger, SMS veya diğer seçili uygulamalarda müşterinin mesajına dokunun; anında çeviri ve yanıt önerisi üst pencerede açılır.\n3. Onayladığınız yanıtı aşağı okla mesaj kutusuna aktarın (otomatik yapıştırılamayan uygulamalarda panoya kopyalanır)."
                     android:textColor="#CC1A1A1A"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -477,7 +510,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="14dp"
                 android:gravity="center"
-                android:text="WhatsApp Çeviri • Sürüm 2.19"
+                android:text="Chat Translate • Sürüm 2.20"
                 android:textColor="#801A1A1A"
                 android:textSize="11.5sp" />
 

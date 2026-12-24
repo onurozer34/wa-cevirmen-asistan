@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">WhatsApp Çeviri</string>
-    <string name="accessibility_service_label">WhatsApp Çeviri</string>
-    <string name="accessibility_service_description">WhatsApp ve WhatsApp Business içindeki yabancı dildeki müşteri mesajlarına tıkladığınızda Çeviri butonu gösterir, mesajı Türkçeye çevirir ve hazırlanan yanıtı WhatsApp mesaj kutusuna gönderime hazır yazar.</string>
+    <string name="app_name">Chat Translate</string>
+    <string name="accessibility_service_label">Chat Translate</string>
+    <string name="accessibility_service_description">WhatsApp, Telegram, Instagram, Messenger, SMS, TikTok, Viber, LINE, WeChat ve Signal sohbetlerinde yabancı dildeki mesajları anında Türkçeye çevirir ve seçtiğiniz dilde yanıt hazırlayıp mesaj kutusuna aktarır.</string>
 </resources>

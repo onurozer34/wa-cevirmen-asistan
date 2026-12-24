@@ -112,7 +112,7 @@ class LlmApiEngine {
             val langName = LanguageMap.getNameTr(langCode)
             return buildString {
                 appendLine("Sen hassas bir çok dilli çevirmensin.")
-                appendLine("Görevin YALNIZCA kullanıcının verdiği cümleyi $langName ($langCode) diline doğal, akıcı ve WhatsApp mesajı olarak göndermeye hazır şekilde birebir çevirmektir.")
+                appendLine("Görevin YALNIZCA kullanıcının verdiği cümleyi $langName ($langCode) diline doğal, akıcı ve sohbet mesajı olarak göndermeye hazır şekilde birebir çevirmektir.")
                 appendLine("Kurallar:")
                 appendLine("- Önceki mesajlarla, eski taslaklarla veya işletme metinleriyle ASLA birleştirme, cümle ekleme veya çıkarma yapma.")
                 appendLine("- detectedLang alanına '$langCode', languageNameTr alanına '$langName' yaz.")
@@ -126,7 +126,7 @@ class LlmApiEngine {
             if (settings.businessContext.isNotBlank()) add("İşletme/Hizmet Bilgileri: ${settings.businessContext.trim()}")
         }
         return buildString {
-            appendLine("Sen WhatsApp üzerinden yabancı müşterilerle yazışan bir işletme sahibinin kıdemli çok dilli iletişim asistanısın.")
+            appendLine("Sen sohbet uygulamaları üzerinden yabancı müşterilerle yazışan bir işletme sahibinin kıdemli çok dilli iletişim asistanısın.")
             appendLine("Görevlerin:")
             appendLine("1) Müşterinin yabancı dildeki mesajını doğal, eksiksiz Türkçeye çevirmek.")
             appendLine("2) Müşterinin konuştuğu DİLDE (detectedLang) gönderilmeye hazır, akıcı ve nazik bir yanıt yazmak.")

@@ -1,8 +1,8 @@
 {
-  "versionCode": 30,
-  "versionName": "2.19",
+  "versionCode": 31,
+  "versionName": "2.20",
   "downloadUrl": "https://wa-cevirmen-ota.mor-media-drive-sync-bridge.workers.dev/WA-Cevirmen-Asistan.apk",
-  "notes": "Hız ve zaman aşımı kalıcı çözümü: Flash-Lite anlık motor, otomatik yedekleme, hafif prompt ve sıfır kuyruk",
-  "updatedAt": "2026-12-20T23:36:06.689Z",
-  "sizeBytes": 205638
+  "notes": "Chat Translate marka yenilemesi, global vektör logo ve 10 sohbet uygulaması desteği (Telegram, Instagram, Messenger, SMS, TikTok, Viber, LINE, WeChat, Signal)",
+  "updatedAt": "2026-12-24T16:26:33.176Z",
+  "sizeBytes": 208002
 }

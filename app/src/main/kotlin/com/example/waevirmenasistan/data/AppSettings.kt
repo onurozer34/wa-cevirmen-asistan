@@ -77,6 +77,38 @@ enum class ReplyTone(val id: String, val label: String) {
     }
 }
 
+enum class SupportedChatApp(
+    val id: String,
+    val label: String,
+    val packages: List<String>
+) {
+    WHATSAPP("whatsapp", "WhatsApp", listOf("com.whatsapp", "com.whatsapp.w4b")),
+    TELEGRAM("telegram", "Telegram", listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram")),
+    INSTAGRAM("instagram", "Instagram DM", listOf("com.instagram.android")),
+    MESSENGER("messenger", "Messenger", listOf("com.facebook.orca", "com.facebook.mlite")),
+    SMS("sms", "SMS / Mesajlar", listOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms")),
+    TIKTOK("tiktok", "TikTok DM", listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill")),
+    VIBER("viber", "Viber", listOf("com.viber.voip")),
+    LINE("line", "LINE", listOf("jp.naver.line.android")),
+    WECHAT("wechat", "WeChat", listOf("com.tencent.mm")),
+    SIGNAL("signal", "Signal", listOf("org.thoughtcrime.securesms"));
+
+    companion object {
+        val ALL_IDS: Set<String> = entries.map { it.id }.toSet()
+
+        fun fromPackage(packageName: String?): SupportedChatApp? {
+            val pkg = packageName?.trim()?.lowercase().orEmpty()
+            if (pkg.isEmpty()) return null
+            return entries.firstOrNull { app ->
+                app.packages.any { it.equals(pkg, ignoreCase = true) }
+            }
+        }
+
+        fun fromId(id: String?): SupportedChatApp? =
+            entries.firstOrNull { it.id == id }
+    }
+}
+
 data class AppSettings(
     val provider: AiProvider = AiProvider.GEMINI,
     val apiKey: String = "",
@@ -89,7 +121,8 @@ data class AppSettings(
     val websiteKnowledge: String = "",
     val websiteUpdatedAt: Long = 0L,
     val instantClickTranslate: Boolean = true,
-    val assistantActive: Boolean = false
+    val assistantActive: Boolean = false,
+    val enabledApps: Set<String> = SupportedChatApp.ALL_IDS
 ) {
     companion object {
         const val DEFAULT_BUSINESS_NAME = "Mor Media Works"
@@ -190,7 +223,8 @@ class SettingsRepository(context: Context) {
             websiteKnowledge = storedKnowledge,
             websiteUpdatedAt = prefs.getLong("websiteUpdatedAt", 0L),
             instantClickTranslate = instantClick,
-            assistantActive = prefs.getBoolean("assistantActive", false)
+            assistantActive = prefs.getBoolean("assistantActive", false),
+            enabledApps = getEnabledApps()
         )
     }
 
@@ -217,6 +251,23 @@ class SettingsRepository(context: Context) {
             .apply()
     }
 
+    fun getEnabledApps(): Set<String> {
+        if (!prefs.contains("enabledApps")) return SupportedChatApp.ALL_IDS
+        val saved = prefs.getStringSet("enabledApps", SupportedChatApp.ALL_IDS)
+        return saved?.filter { SupportedChatApp.fromId(it) != null }?.toSet() ?: emptySet()
+    }
+
+    fun saveEnabledApps(apps: Set<String>) {
+        prefs.edit()
+            .putStringSet("enabledApps", HashSet(apps))
+            .apply()
+    }
+
+    fun isPackageEnabled(packageName: String?): Boolean {
+        val app = SupportedChatApp.fromPackage(packageName) ?: return false
+        return getEnabledApps().contains(app.id)
+    }
+
     fun save(settings: AppSettings) {
         val finalContext = settings.businessContext.trim().ifEmpty { AppSettings.DEFAULT_BUSINESS_CONTEXT }
         prefs.edit()
@@ -234,6 +285,7 @@ class SettingsRepository(context: Context) {
             .putBoolean("instant_v24_default_applied", true)
             .putBoolean("model_v219_fast_lite_applied", true)
             .putBoolean("assistantActive", settings.assistantActive)
+            .putStringSet("enabledApps", HashSet(settings.enabledApps))
             .apply()
     }
 }

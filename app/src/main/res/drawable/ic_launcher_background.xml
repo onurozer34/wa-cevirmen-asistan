@@ -6,33 +6,33 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Deep Charcoal-Plum Surface -->
+    <!-- Deep Obsidian-Plum Surface -->
     <path android:pathData="M0,0 H108 V108 H0 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endColor="#121014"
+                android:endColor="#131118"
                 android:endX="108"
                 android:endY="108"
-                android:startColor="#241F26"
+                android:startColor="#231B29"
                 android:startX="0"
                 android:startY="0"
                 android:type="linear" />
         </aapt:attr>
     </path>
 
-    <!-- Mor Media Works Purple Ambient Glow (#69416F) -->
+    <!-- Soft Upper-Right Royal Plum Ambient Halo -->
     <path android:pathData="M0,0 H108 V108 H0 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="82"
+                android:centerX="80"
                 android:centerY="26"
                 android:gradientRadius="68"
                 android:type="radial">
                 <item
-                    android:color="#5969416F"
+                    android:color="#667B4E8A"
                     android:offset="0" />
                 <item
-                    android:color="#0069416F"
+                    android:color="#007B4E8A"
                     android:offset="1" />
             </gradient>
         </aapt:attr>

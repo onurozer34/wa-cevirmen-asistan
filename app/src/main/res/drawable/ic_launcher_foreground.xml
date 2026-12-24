@@ -6,49 +6,72 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Back Reply Bubble (Mor Media Works Plum Purple #8D6F91 -> #69416F) -->
-    <path android:pathData="M48,29 H75 C78.87,29 82,32.13 82,36 V54 C82,57.87 78.87,61 75,61 H72 L79,68 L65,61 H48 C44.13,61 41,57.87 41,54 V36 C41,32.13 44.13,29 48,29 Z">
+    <!-- Back-Right Global Chat Bubble (Royal Plum #9E6FA8 -> #69416F) -->
+    <path android:pathData="M51,26 H75 C78.87,26 82,29.13 82,33 V51 C82,54.87 78.87,58 75,58 H73 L80,65 L66,58 H51 C47.13,58 44,54.87 44,51 V33 C44,29.13 47.13,26 51,26 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:endColor="#69416F"
                 android:endX="82"
-                android:endY="68"
-                android:startColor="#8D6F91"
-                android:startX="41"
-                android:startY="29"
+                android:endY="65"
+                android:startColor="#9E6FA8"
+                android:startX="44"
+                android:startY="26"
                 android:type="linear" />
         </aapt:attr>
     </path>
 
-    <!-- Crisp 4-Point AI Spark inside Reply Bubble -->
-    <path
-        android:fillColor="#FAF9F6"
-        android:pathData="M62.5,36.5 L64.3,42.2 L70,44 L64.3,45.8 L62.5,51.5 L60.7,45.8 L55,44 L60.7,42.2 Z" />
-
-    <!-- Soft Material Elevation Shadow under Front Bubble -->
-    <path
-        android:fillColor="#40000000"
-        android:pathData="M33,46.5 H60 C63.87,46.5 67,49.63 67,53.5 V70.5 C67,74.37 63.87,77.5 60,77.5 H42 L29,84.5 L34,77.5 H33 C29.13,77.5 26,74.37 26,70.5 V53.5 C26,49.63 29.13,46.5 33,46.5 Z" />
-
-    <!-- Front Customer Message Bubble (Brand Off-White #FAF9F6) -->
-    <path
-        android:fillColor="#FAF9F6"
-        android:pathData="M33,45 H60 C63.87,45 67,48.13 67,52 V69 C67,72.87 63.87,76 60,76 H42 L29,83 L34,76 H33 C29.13,76 26,72.87 26,69 V52 C26,48.13 29.13,45 33,45 Z" />
-
-    <!-- Geometric 'A' Translation Glyph (#1A1A1A) -->
+    <!-- Minimalist Wireframe Globe inside Back Bubble (Center 63,42 r=10.5) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M34.5,67 L40,53.5 L45.5,67 M36.5,63 H43.5"
+        android:pathData="M63,31.5 A10.5,10.5 0 1,0 63,52.5 A10.5,10.5 0 1,0 63,31.5 Z"
+        android:strokeColor="#FAF9F6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.85" />
+
+    <!-- Globe Meridian Ellipse -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M63,31.5 C67.2,34.5 67.2,49.5 63,52.5 C58.8,49.5 58.8,34.5 63,31.5 Z"
+        android:strokeColor="#FAF9F6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.85" />
+
+    <!-- Globe Equator & Subtle Latitude Arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M52.8,42 H73.2 M54.6,36.8 Q63,39.2 71.4,36.8 M54.6,47.2 Q63,44.8 71.4,47.2"
+        android:strokeColor="#FAF9F6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.85" />
+
+    <!-- Soft Elevation Shadow under Front Bubble -->
+    <path
+        android:fillColor="#4D000000"
+        android:pathData="M33,47.5 H59 C62.87,47.5 66,50.63 66,54.5 V71.5 C66,75.37 62.87,78.5 59,78.5 H41 L28,85.5 L33,78.5 H33 C29.13,78.5 26,75.37 26,71.5 V54.5 C26,50.63 29.13,47.5 33,47.5 Z" />
+
+    <!-- Front-Left Translation Chat Bubble (Luminous Ivory #FAF9F6) -->
+    <path
+        android:fillColor="#FAF9F6"
+        android:pathData="M33,46 H59 C62.87,46 66,49.13 66,53 V70 C66,73.87 62.87,77 59,77 H41 L28,84 L33,77 H33 C29.13,77 26,73.87 26,70 V53 C26,49.13 29.13,46 33,46 Z" />
+
+    <!-- Geometric 'A' Glyph (#1A1A1A) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33.5,69.5 L39.5,54.5 L45.5,69.5 M35.8,64.8 H43.2"
         android:strokeColor="#1A1A1A"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="2.6" />
+        android:strokeWidth="2.7" />
 
-    <!-- Translation Text Lines in Mor Media Works Purple (#69416F) -->
+    <!-- Bidirectional Swap Arrows (Royal Plum #69416F) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M50,56 H59.5 M50,61.5 H57.5 M50,67 H55.5"
+        android:pathData="M49.5,57.5 H59.5 M56.5,54.8 L59.5,57.5 L56.5,60.2 M59.5,66.5 H49.5 M52.5,63.8 L49.5,66.5 L52.5,69.2"
         android:strokeColor="#69416F"
         android:strokeLineCap="round"
-        android:strokeWidth="2.4" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.3" />
 </vector>

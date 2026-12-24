@@ -277,4 +277,36 @@ class EngineUnitTest {
             GitHubUpdateChecker.validateTrustedOtaUrl("https://evil.example.com/WA-Cevirmen-Asistan.apk")
         }
     }
+
+    @Test
+    fun `supported chat apps map all 10 messaging platforms and default enabled`() {
+        val apps = com.example.waevirmenasistan.data.SupportedChatApp.entries
+        assertEquals(10, apps.size)
+        val defaults = AppSettings()
+        assertEquals(10, defaults.enabledApps.size)
+
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.WHATSAPP, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.whatsapp"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.WHATSAPP, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.whatsapp.w4b"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.TELEGRAM, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("org.telegram.messenger"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.TELEGRAM, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("org.thunderdog.challegram"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.INSTAGRAM, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.instagram.android"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.MESSENGER, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.facebook.orca"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.SMS, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.google.android.apps.messaging"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.SMS, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.samsung.android.messaging"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.TIKTOK, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.zhiliaoapp.musically"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.VIBER, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.viber.voip"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.LINE, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("jp.naver.line.android"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.WECHAT, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.tencent.mm"))
+        assertEquals(com.example.waevirmenasistan.data.SupportedChatApp.SIGNAL, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("org.thoughtcrime.securesms"))
+        assertEquals(null, com.example.waevirmenasistan.data.SupportedChatApp.fromPackage("com.android.chrome"))
+    }
+
+    @Test
+    fun `telegram cell text cleaner parses incoming and outgoing accessibility descriptions`() {
+        val incoming = WhatsAppNodeHelper.cleanTelegramCellText("Received message, Hello how much?, 14:32")
+        assertEquals("Hello how much?" to false, incoming)
+
+        val outgoing = WhatsAppNodeHelper.cleanTelegramCellText("Gönderilen mesaj, 150 Euro saatlik 14:35 Okundu")
+        assertEquals("150 Euro saatlik" to true, outgoing)
+    }
 }

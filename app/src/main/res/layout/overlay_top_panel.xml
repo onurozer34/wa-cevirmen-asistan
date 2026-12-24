@@ -22,24 +22,18 @@
         android:paddingStart="10dp"
         android:paddingEnd="8dp">
 
-        <FrameLayout
+        <ImageView
             android:layout_width="24dp"
             android:layout_height="24dp"
-            android:background="@drawable/bg_btn_primary">
-
-            <ImageView
-                android:layout_width="13dp"
-                android:layout_height="13dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_spark" />
-        </FrameLayout>
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@mipmap/ic_launcher_round" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="7dp"
-            android:text="WA Asistan"
+            android:text="Chat Translate"
             android:textColor="#1A1A1A"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -373,7 +367,7 @@
                 android:layout_height="38dp"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_btn_secondary"
-                android:contentDescription="Onayla ve WhatsApp kutusuna indir"
+                android:contentDescription="Onayla ve mesaj kutusuna aktar"
                 android:padding="8dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_insert_box"
