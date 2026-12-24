@@ -1,6 +1,7 @@
 package com.example.waevirmenasistan.accessibility
 
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.waevirmenasistan.engine.ChatTurn
@@ -14,6 +15,7 @@ object WhatsAppNodeHelper {
     private val WHATSAPP_COPY_PREFIX_REGEX = Regex("^\\[\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?\\s+\\d{1,2}:\\d{2}(?:\\s?(?:AM|PM|ÖÖ|ÖS))?]\\s+[^:\\n]{1,60}:\\s*", RegexOption.IGNORE_CASE)
     private val TELEGRAM_PREFIX_REGEX = Regex("^(?:gelen mesaj|gönderilen mesaj|received message|sent message|forwarded message|iletildi|mesaj)[,:\\s]+", RegexOption.IGNORE_CASE)
     private val TELEGRAM_TRAILING_META_REGEX = Regex("(?:[,\\s]+(?:\\d{1,2}:\\d{2}(?:\\s?(?:am|pm|öö|ös))?|okundu|iletildi|gönderildi|düzenlendi|görüldü|read|delivered|sent|edited|seen))+\\s*$", RegexOption.IGNORE_CASE)
+    private val TELEGRAM_OUTGOING_REGEX = Regex("(?i)(?:^|[\\s,])(gönderilen mesaj|sent message|outgoing|gönderildi|okundu|iletildi|read|delivered|sent)(?:[\\s,.:;]|$)")
 
     private val TELEGRAM_PACKAGES = setOf(
         "org.telegram.messenger",
@@ -29,35 +31,109 @@ object WhatsAppNodeHelper {
         "com.whatsapp:id/entry",
         "com.whatsapp.w4b:id/entry",
         "com.instagram.android:id/row_thread_composer_edittext",
+        "com.instagram.android:id/direct_thread_composer_edittext",
+        "com.instagram.android:id/composer_edit_text",
+        "com.facebook.orca:id/composer_edit_text",
+        "com.facebook.orca:id/text_input_view",
         "com.google.android.apps.messaging:id/compose_message_text",
         "com.samsung.android.messaging:id/message_edit_text",
         "org.thoughtcrime.securesms:id/embedded_text_editor",
         "com.viber.voip:id/send_text",
-        "jp.naver.line.android:id/chathistory_message_edit"
+        "jp.naver.line.android:id/chathistory_message_edit",
+        "com.zhiliaoapp.musically:id/msg_et",
+        "com.ss.android.ugc.trill:id/msg_et",
+        "com.zhiliaoapp.musically:id/im_input_edit_text"
     )
-    private val NON_COMPOSE_KEYWORDS = listOf("search", "ara", "comment", "yorum", "caption", "filter")
-    private val SOCIAL_DM_HINT_KEYWORDS = listOf("mesaj", "message", "yaz", "write", "send", "gönder", "dm", "chat")
+    private val PREFERRED_MESSAGE_IDS = listOf(
+        "com.whatsapp:id/message_text",
+        "com.whatsapp.w4b:id/message_text",
+        "com.whatsapp:id/caption",
+        "com.whatsapp.w4b:id/caption",
+        "com.instagram.android:id/direct_text_message_text_view",
+        "com.instagram.android:id/message_content",
+        "com.facebook.orca:id/message_text",
+        "com.google.android.apps.messaging:id/message_text",
+        "com.samsung.android.messaging:id/content_text_view",
+        "com.samsung.android.messaging:id/body_text_view",
+        "org.thoughtcrime.securesms:id/conversation_item_body",
+        "com.viber.voip:id/message_text",
+        "jp.naver.line.android:id/chathistory_row_message_text"
+    )
+    private val NON_COMPOSE_REGEX = Regex("(?i)(?:^|[\\s_.:/-])(search|ara|arama|comment|comments|yorum|yorumlar|filter)(?:$|[\\s_.:/-])")
+    private val SOCIAL_DM_HINT_KEYWORDS = listOf(
+        "mesaj", "message", "yaz", "write", "send", "gönder",
+        "dm", "chat", "yanıt", "reply", "type", "sohbet",
+        "direct", "thread", "composer"
+    )
 
-    fun isTelegramPackage(pkg: String?): Boolean = pkg?.lowercase() in TELEGRAM_PACKAGES
-    fun isSocialFeedPackage(pkg: String?): Boolean = pkg?.lowercase() in SOCIAL_FEED_PACKAGES
-    fun isWhatsAppPackage(pkg: String?): Boolean = pkg.equals("com.whatsapp", true) || pkg.equals("com.whatsapp.w4b", true)
+    data class NodeBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
 
-    fun cleanTelegramCellText(raw: String?): Pair<String, Boolean>? {
-        val trimmed = raw?.trim().orEmpty()
-        if (trimmed.length < 2) return null
-        val lower = trimmed.lowercase()
-        val isOutgoing = lower.contains("gönderilen mesaj") ||
-            lower.contains("sent message") ||
-            lower.contains("outgoing") ||
-            lower.contains(", gönderildi") ||
-            lower.contains(", okundu") ||
-            lower.contains(", read") ||
-            lower.contains(", delivered")
+        fun toRect(): Rect = Rect(left, top, right, bottom)
+    }
 
-        var body = TELEGRAM_PREFIX_REGEX.replace(trimmed, "").trim()
-        body = TELEGRAM_TRAILING_META_REGEX.replace(body, "").trim()
-        val cleaned = cleanMessageCandidate(body) ?: return null
-        return cleaned to isOutgoing
+    internal interface ChatNode {
+        val className: String
+        val viewId: String?
+        val text: String?
+        val contentDescription: String?
+        val hintText: String?
+        val isEditable: Boolean
+        val isSelected: Boolean
+        val isChecked: Boolean
+        val bounds: NodeBounds
+        val parent: ChatNode?
+        val childCount: Int
+        fun childAt(index: Int): ChatNode?
+        fun findByViewId(id: String): List<ChatNode>
+    }
+
+    private class AndroidChatNode(val raw: AccessibilityNodeInfo) : ChatNode {
+        override val className: String
+            get() = raw.className?.toString().orEmpty()
+
+        override val viewId: String?
+            get() = raw.viewIdResourceName
+
+        override val text: String?
+            get() = raw.text?.toString()
+
+        override val contentDescription: String?
+            get() = raw.contentDescription?.toString()
+
+        override val hintText: String?
+            get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                raw.hintText?.toString()
+            } else {
+                null
+            }
+
+        override val isEditable: Boolean
+            get() = raw.isEditable
+
+        override val isSelected: Boolean
+            get() = raw.isSelected
+
+        override val isChecked: Boolean
+            get() = @Suppress("DEPRECATION") raw.isChecked
+
+        override val bounds: NodeBounds by lazy {
+            val r = Rect()
+            raw.getBoundsInScreen(r)
+            NodeBounds(r.left, r.top, r.right, r.bottom)
+        }
+
+        override val parent: ChatNode?
+            get() = raw.parent?.let { AndroidChatNode(it) }
+
+        override val childCount: Int
+            get() = raw.childCount
+
+        override fun childAt(index: Int): ChatNode? = raw.getChild(index)?.let { AndroidChatNode(it) }
+
+        override fun findByViewId(id: String): List<ChatNode> =
+            raw.findAccessibilityNodeInfosByViewId(id)?.map { AndroidChatNode(it) } ?: emptyList()
     }
 
     data class TappedMessage(
@@ -66,56 +142,82 @@ object WhatsAppNodeHelper {
         val isOutgoing: Boolean = false
     )
 
+    internal data class NodeTappedMessage(
+        val text: String,
+        val bounds: NodeBounds,
+        val isOutgoing: Boolean = false
+    ) {
+        fun toTappedMessage(): TappedMessage = TappedMessage(text, bounds.toRect(), isOutgoing)
+    }
+
+    fun isTelegramPackage(pkg: String?): Boolean = pkg?.lowercase() in TELEGRAM_PACKAGES
+    fun isSocialFeedPackage(pkg: String?): Boolean = pkg?.lowercase() in SOCIAL_FEED_PACKAGES
+    fun isWhatsAppPackage(pkg: String?): Boolean = pkg.equals("com.whatsapp", true) || pkg.equals("com.whatsapp.w4b", true)
+
+    fun cleanTelegramCellText(raw: String?): Pair<String, Boolean>? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.length < 2) return null
+        val isOutgoing = TELEGRAM_OUTGOING_REGEX.containsMatchIn(trimmed)
+        var body = TELEGRAM_PREFIX_REGEX.replace(trimmed, "").trim()
+        body = TELEGRAM_TRAILING_META_REGEX.replace(body, "").trim()
+        val cleaned = cleanMessageCandidate(body) ?: return null
+        return cleaned to isOutgoing
+    }
+
     fun findComposeInput(
         root: AccessibilityNodeInfo?,
         screenHeight: Int,
         screenWidth: Int,
         packageName: String? = null
     ): AccessibilityNodeInfo? {
+        val node = findComposeInputNode(root?.let { AndroidChatNode(it) }, screenHeight, screenWidth, packageName)
+        return (node as? AndroidChatNode)?.raw
+    }
+
+    internal fun findComposeInputNode(
+        root: ChatNode?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
+    ): ChatNode? {
         if (root == null) return null
 
         for (id in KNOWN_COMPOSE_IDS) {
-            val found = root.findAccessibilityNodeInfosByViewId(id)
-            if (!found.isNullOrEmpty()) {
+            val found = root.findByViewId(id)
+            if (found.isNotEmpty()) {
                 return found.firstOrNull { it.isEditable } ?: found.firstOrNull()
             }
         }
 
         val isSocial = isSocialFeedPackage(packageName)
-        val candidates = mutableListOf<AccessibilityNodeInfo>()
+        val candidates = mutableListOf<ChatNode>()
         collectNodes(root, 1200) { node ->
-            if (node.isEditable && node.className?.toString()?.contains("EditText") == true) {
-                val rect = Rect()
-                node.getBoundsInScreen(rect)
-                if (rect.bottom > (screenHeight * 0.45).toInt() &&
-                    rect.top > (screenHeight * 0.30).toInt() &&
-                    rect.width() > (screenWidth * 0.24).toInt()
-                ) {
-                    val viewId = node.viewIdResourceName?.lowercase().orEmpty()
-                    val hint = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        node.hintText?.toString()?.lowercase().orEmpty()
-                    } else {
-                        ""
-                    }
-                    val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-                    val txt = node.text?.toString()?.lowercase().orEmpty()
-                    val combinedMeta = "$viewId $hint $desc $txt"
+            if (!node.isEditable) return@collectNodes
+            val rect = node.bounds
+            if (rect.bottom > (screenHeight * 0.45).toInt() &&
+                rect.top > (screenHeight * 0.30).toInt() &&
+                rect.width > (screenWidth * 0.22).toInt()
+            ) {
+                val viewId = node.viewId?.lowercase().orEmpty()
+                val hint = node.hintText?.lowercase().orEmpty()
+                val desc = node.contentDescription?.lowercase().orEmpty()
+                val txt = node.text?.lowercase().orEmpty()
+                val combinedMeta = "$viewId $hint $desc $txt"
 
-                    if (NON_COMPOSE_KEYWORDS.any { combinedMeta.contains(it) }) {
-                        return@collectNodes
-                    }
-                    if (isSocial && SOCIAL_DM_HINT_KEYWORDS.none { combinedMeta.contains(it) }) {
-                        return@collectNodes
-                    }
-                    candidates.add(node)
+                if (NON_COMPOSE_REGEX.containsMatchIn(combinedMeta)) {
+                    return@collectNodes
                 }
+                if (isSocial) {
+                    val hasDmHint = SOCIAL_DM_HINT_KEYWORDS.any { combinedMeta.contains(it) }
+                    val atBottom = rect.bottom >= (screenHeight * 0.72).toInt()
+                    if (!hasDmHint && !atBottom) {
+                        return@collectNodes
+                    }
+                }
+                candidates.add(node)
             }
         }
-        return candidates.maxByOrNull {
-            val r = Rect()
-            it.getBoundsInScreen(r)
-            r.bottom
-        }
+        return candidates.maxByOrNull { it.bounds.bottom }
     }
 
     fun isInChatScreen(
@@ -123,9 +225,16 @@ object WhatsAppNodeHelper {
         screenHeight: Int,
         screenWidth: Int,
         packageName: String? = null
+    ): Boolean = isInChatScreenNode(root?.let { AndroidChatNode(it) }, screenHeight, screenWidth, packageName)
+
+    internal fun isInChatScreenNode(
+        root: ChatNode?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
     ): Boolean {
         if (root == null) return false
-        if (findComposeInput(root, screenHeight, screenWidth, packageName) != null) return true
+        if (findComposeInputNode(root, screenHeight, screenWidth, packageName) != null) return true
 
         if (packageName == null || isWhatsAppPackage(packageName)) {
             val chatIndicators = listOf(
@@ -137,7 +246,7 @@ object WhatsAppNodeHelper {
                 "com.whatsapp.w4b:id/input_attach_button"
             )
             return chatIndicators.any { id ->
-                !root.findAccessibilityNodeInfosByViewId(id).isNullOrEmpty()
+                root.findByViewId(id).isNotEmpty()
             }
         }
         return false
@@ -163,12 +272,11 @@ object WhatsAppNodeHelper {
 
         val topLimit = (screenHeight * 0.14).toInt()
         var foundCountTitle = false
-        collectNodes(root, 180) { node ->
-            if (!foundCountTitle && node.className?.toString()?.contains("TextView") == true) {
-                val txt = node.text?.toString()?.trim().orEmpty()
+        collectNodes(AndroidChatNode(root), 180) { node ->
+            if (!foundCountTitle && node.className.contains("TextView")) {
+                val txt = node.text?.trim().orEmpty()
                 if (SELECTION_COUNT_REGEX.matches(txt)) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
+                    val rect = node.bounds
                     if (rect.top in 10..topLimit) {
                         foundCountTitle = true
                     }
@@ -179,44 +287,43 @@ object WhatsAppNodeHelper {
     }
 
     private fun getMessageAreaBounds(
-        root: AccessibilityNodeInfo?,
+        root: ChatNode?,
         screenHeight: Int,
         screenWidth: Int,
         packageName: String? = null
     ): Pair<Int, Int> {
         val headerBottom = (screenHeight * 0.10).toInt()
-        val composeNode = findComposeInput(root, screenHeight, screenWidth, packageName)
+        val composeNode = findComposeInputNode(root, screenHeight, screenWidth, packageName)
         val composeTop = if (composeNode != null) {
-            val r = Rect()
-            composeNode.getBoundsInScreen(r)
-            (r.top - 8).coerceAtLeast((screenHeight * 0.30).toInt())
+            (composeNode.bounds.top - 8).coerceAtLeast((screenHeight * 0.30).toInt())
         } else {
             (screenHeight * 0.92).toInt()
         }
         return headerBottom to composeTop
     }
 
-    fun extractCustomerName(root: AccessibilityNodeInfo?, screenHeight: Int): String {
+    fun extractCustomerName(root: AccessibilityNodeInfo?, screenHeight: Int): String =
+        extractCustomerNameNode(root?.let { AndroidChatNode(it) }, screenHeight)
+
+    internal fun extractCustomerNameNode(root: ChatNode?, screenHeight: Int): String {
         if (root == null) return ""
         val ids = listOf(
             "com.whatsapp:id/conversation_contact_name",
             "com.whatsapp.w4b:id/conversation_contact_name"
         )
         for (id in ids) {
-            val found = root.findAccessibilityNodeInfosByViewId(id)
-            val txt = found?.firstOrNull()?.text?.toString()?.trim()
+            val txt = root.findByViewId(id).firstOrNull()?.text?.trim()
             if (!txt.isNullOrEmpty()) return txt
         }
 
         val topLimit = (screenHeight * 0.14).toInt()
         val headerTexts = mutableListOf<String>()
         collectNodes(root, 220) { node ->
-            if (node.className?.toString()?.contains("TextView") == true) {
-                val txt = node.text?.toString()?.trim().orEmpty()
+            if (node.className.contains("TextView")) {
+                val txt = node.text?.trim().orEmpty()
                 if (txt.isNotEmpty() && !TIMESTAMP_REGEX.matches(txt) && !SELECTION_COUNT_REGEX.matches(txt)) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    if (rect.top in 20..topLimit && rect.height() > 10) {
+                    val rect = node.bounds
+                    if (rect.top in 20..topLimit && rect.height > 10) {
                         headerTexts.add(txt)
                     }
                 }
@@ -230,21 +337,36 @@ object WhatsAppNodeHelper {
         root: AccessibilityNodeInfo?,
         screenHeight: Int,
         screenWidth: Int,
-        packageName: String? = null
-    ): TappedMessage? {
+        packageName: String? = null,
+        eventText: String? = null
+    ): TappedMessage? = extractTappedMessageNode(
+        source = source?.let { AndroidChatNode(it) },
+        root = root?.let { AndroidChatNode(it) },
+        screenHeight = screenHeight,
+        screenWidth = screenWidth,
+        packageName = packageName,
+        eventText = eventText
+    )?.toTappedMessage()
+
+    internal fun extractTappedMessageNode(
+        source: ChatNode?,
+        root: ChatNode?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null,
+        eventText: String? = null
+    ): NodeTappedMessage? {
         if (source == null) return null
 
         val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth, packageName)
-        val srcRect = Rect()
-        source.getBoundsInScreen(srcRect)
+        val srcRect = source.bounds
 
-        if (source.isEditable || source.viewIdResourceName?.endsWith(":id/entry") == true) {
+        if (source.isEditable || source.viewId?.endsWith(":id/entry") == true) {
             return null
         }
 
-        val isLargeContainer = srcRect.height() > (screenHeight * 0.55).toInt() &&
-            (source.className?.toString()?.contains("RecyclerView") == true ||
-                source.className?.toString()?.contains("ListView") == true)
+        val isLargeContainer = srcRect.height > (screenHeight * 0.55).toInt() &&
+            (source.className.contains("RecyclerView") || source.className.contains("ListView"))
         if (isLargeContainer) {
             return null
         }
@@ -253,37 +375,41 @@ object WhatsAppNodeHelper {
             return null
         }
 
+        val isTg = isTelegramPackage(packageName)
+
         // 1. Direct TextView check (message_text, caption, or obfuscated TextView)
-        if (source.className?.toString()?.contains("TextView") == true && !isNonMessageViewId(source.viewIdResourceName)) {
-            val directText = cleanMessageCandidate(source.text?.toString())
+        if (source.className.contains("TextView") && !isNonMessageViewId(source.viewId)) {
+            val rawCandidate = source.text?.takeIf { it.isNotBlank() }
+                ?: source.contentDescription?.takeIf { it.isNotBlank() }
+            val directText = cleanMessageCandidate(rawCandidate)
             if (directText != null) {
                 val outgoing = isOutgoingNode(source, srcRect, screenWidth, screenHeight)
-                return TappedMessage(directText, srcRect, isOutgoing = outgoing)
+                return NodeTappedMessage(directText, srcRect, isOutgoing = outgoing)
             }
         }
 
-        // 1b. Telegram custom ChatMessageCell check directly on source
-        if (isTelegramPackage(packageName)) {
+        // 1b. Telegram custom ChatMessageCell check directly on source and its children
+        if (isTg) {
             extractCustomCellMessage(source, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
+            findCustomCellInside(source, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
         }
 
-        // 2. Priority check for WhatsApp's known message_text / caption view IDs inside tapped bubble
+        // 2. Priority check for known message_text / caption view IDs inside tapped bubble
         findPreferredMessageNode(source, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
 
-        // 3. Search child TextViews inside tapped bubble container (excluding quoted message blocks)
+        // 3. Search child TextViews inside tapped bubble container
         findMessageTextInside(source, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
 
         // 4. Walk up up to 4 ancestors (covers tapping timestamp, status icon, padding, or nested span)
         var parent = source.parent
         var depth = 0
         while (parent != null && depth < 4) {
-            val pClass = parent.className?.toString().orEmpty()
+            val pClass = parent.className
             if (pClass.contains("RecyclerView") || pClass.contains("ListView")) break
-            val pRect = Rect()
-            parent.getBoundsInScreen(pRect)
-            if (pRect.height() > (screenHeight * 0.55).toInt()) break
+            val pRect = parent.bounds
+            if (pRect.height > (screenHeight * 0.55).toInt()) break
 
-            if (isTelegramPackage(packageName)) {
+            if (isTg) {
                 extractCustomCellMessage(parent, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
             }
             findPreferredMessageNode(parent, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
@@ -293,43 +419,65 @@ object WhatsAppNodeHelper {
         }
 
         // 5. Generic custom-cell fallback (e.g. non-standard chat bubbles exposing text/contentDescription)
-        var fallbackNode: AccessibilityNodeInfo? = source
+        var fallbackNode: ChatNode? = source
         var fbDepth = 0
         while (fallbackNode != null && fbDepth < 3) {
-            val fbClass = fallbackNode.className?.toString().orEmpty()
+            val fbClass = fallbackNode.className
             if (fbClass.contains("RecyclerView") || fbClass.contains("ListView")) break
-            val fbRect = Rect()
-            fallbackNode.getBoundsInScreen(fbRect)
-            if (fbRect.height() > (screenHeight * 0.55).toInt()) break
+            val fbRect = fallbackNode.bounds
+            if (fbRect.height > (screenHeight * 0.55).toInt()) break
             extractCustomCellMessage(fallbackNode, minTop, maxBottom, screenWidth, screenHeight)?.let { return it }
             fallbackNode = fallbackNode.parent
             fbDepth++
+        }
+
+        // 6. AccessibilityEvent.text fallback for custom Canvas cells (e.g. Telegram)
+        if (!eventText.isNullOrBlank() && srcRect.height <= (screenHeight * 0.55).toInt()) {
+            cleanTelegramCellText(eventText)?.let { (cleaned, markedOutgoing) ->
+                val boundsOutgoing = srcRect.width > 0 &&
+                    srcRect.width < (screenWidth * 0.90).toInt() &&
+                    isOutgoingBounds(srcRect.left, srcRect.right, screenWidth)
+                return NodeTappedMessage(cleaned, srcRect, isOutgoing = markedOutgoing || boundsOutgoing)
+            }
         }
 
         return null
     }
 
     private fun extractCustomCellMessage(
-        node: AccessibilityNodeInfo,
+        node: ChatNode,
         minTop: Int,
         maxBottom: Int,
         screenWidth: Int,
         screenHeight: Int
-    ): TappedMessage? {
-        if (node.isEditable || isNonMessageViewId(node.viewIdResourceName)) return null
-        val cls = node.className?.toString().orEmpty()
+    ): NodeTappedMessage? {
+        if (node.isEditable || isNonMessageViewId(node.viewId)) return null
+        val cls = node.className
         if (cls.contains("RecyclerView") || cls.contains("ListView")) return null
-        val r = Rect()
-        node.getBoundsInScreen(r)
-        if (r.height() > (screenHeight * 0.55).toInt() || r.bottom < minTop || r.top > maxBottom || r.height() <= 6) {
+        val r = node.bounds
+        if (r.height > (screenHeight * 0.55).toInt() || r.bottom < minTop || r.top > maxBottom || r.height <= 6) {
             return null
         }
-        val raw = node.text?.toString()?.takeIf { it.isNotBlank() }
-            ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+        val raw = node.text?.takeIf { it.isNotBlank() }
+            ?: node.contentDescription?.takeIf { it.isNotBlank() }
             ?: return null
         val (cleaned, markedOutgoing) = cleanTelegramCellText(raw) ?: return null
-        val boundsOutgoing = r.width() < (screenWidth * 0.90).toInt() && isOutgoingBounds(r.left, r.right, screenWidth)
-        return TappedMessage(cleaned, r, isOutgoing = markedOutgoing || boundsOutgoing)
+        val boundsOutgoing = r.width < (screenWidth * 0.90).toInt() && isOutgoingBounds(r.left, r.right, screenWidth)
+        return NodeTappedMessage(cleaned, r, isOutgoing = markedOutgoing || boundsOutgoing)
+    }
+
+    private fun findCustomCellInside(
+        container: ChatNode,
+        minTop: Int,
+        maxBottom: Int,
+        screenWidth: Int,
+        screenHeight: Int
+    ): NodeTappedMessage? {
+        val list = mutableListOf<NodeTappedMessage>()
+        collectNodes(container, 60) { node ->
+            extractCustomCellMessage(node, minTop, maxBottom, screenWidth, screenHeight)?.let { list.add(it) }
+        }
+        return list.maxByOrNull { it.text.length }
     }
 
     fun extractSelectedIncomingMessages(
@@ -338,17 +486,17 @@ object WhatsAppNodeHelper {
         screenWidth: Int
     ): List<TappedMessage> {
         if (root == null) return emptyList()
-        val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth)
-        val selected = mutableListOf<TappedMessage>()
+        val rootNode = AndroidChatNode(root)
+        val (minTop, maxBottom) = getMessageAreaBounds(rootNode, screenHeight, screenWidth)
+        val selected = mutableListOf<NodeTappedMessage>()
         val seenKeys = HashSet<String>()
 
-        collectNodes(root, 1400) { node ->
-            val cls = node.className?.toString().orEmpty()
+        collectNodes(rootNode, 1400) { node ->
+            val cls = node.className
             if (cls.contains("RecyclerView") || cls.contains("ListView")) return@collectNodes
             if (node.isSelected || node.isChecked) {
-                val r = Rect()
-                node.getBoundsInScreen(r)
-                if (r.height() <= (screenHeight * 0.55).toInt() && r.bottom >= minTop && r.top <= maxBottom) {
+                val r = node.bounds
+                if (r.height <= (screenHeight * 0.55).toInt() && r.bottom >= minTop && r.top <= maxBottom) {
                     val msg = findPreferredMessageNode(node, minTop, maxBottom, screenWidth, screenHeight)
                         ?: findMessageTextInside(node, minTop, maxBottom, screenWidth, screenHeight)
                     if (msg != null && !msg.isOutgoing) {
@@ -360,32 +508,24 @@ object WhatsAppNodeHelper {
                 }
             }
         }
-        return selected.sortedBy { it.bounds.top }
+        return selected.sortedBy { it.bounds.top }.map { it.toTappedMessage() }
     }
 
     private fun findPreferredMessageNode(
-        container: AccessibilityNodeInfo,
+        container: ChatNode,
         minTop: Int,
         maxBottom: Int,
         screenWidth: Int,
         screenHeight: Int
-    ): TappedMessage? {
-        val preferredIds = listOf(
-            "com.whatsapp:id/message_text",
-            "com.whatsapp.w4b:id/message_text",
-            "com.whatsapp:id/caption",
-            "com.whatsapp.w4b:id/caption"
-        )
-        for (id in preferredIds) {
-            val nodes = container.findAccessibilityNodeInfosByViewId(id)
-            val hit = nodes?.firstOrNull()
-            val cleaned = cleanMessageCandidate(hit?.text?.toString())
+    ): NodeTappedMessage? {
+        for (id in PREFERRED_MESSAGE_IDS) {
+            val hit = container.findByViewId(id).firstOrNull()
+            val cleaned = cleanMessageCandidate(hit?.text)
             if (hit != null && cleaned != null) {
-                val r = Rect()
-                hit.getBoundsInScreen(r)
+                val r = hit.bounds
                 if (r.bottom >= minTop && r.top <= maxBottom) {
                     val outgoing = isOutgoingNode(hit, r, screenWidth, screenHeight)
-                    return TappedMessage(cleaned, r, isOutgoing = outgoing)
+                    return NodeTappedMessage(cleaned, r, isOutgoing = outgoing)
                 }
             }
         }
@@ -394,31 +534,34 @@ object WhatsAppNodeHelper {
 
     fun isOutgoingBounds(left: Int, right: Int, screenWidth: Int): Boolean {
         if (screenWidth <= 0) return false
-        val centerX = (left + right) / 2.0
-        return (left > (screenWidth * 0.14).toInt() && right > (screenWidth * 0.80).toInt()) ||
-            (left > (screenWidth * 0.25).toInt() && centerX > screenWidth * 0.52)
+        val width = right - left
+        if (width <= 0 || width >= (screenWidth * 0.90).toInt()) return false
+        val leftMargin = left.coerceAtLeast(0)
+        val rightMargin = (screenWidth - right).coerceAtLeast(0)
+        val rightAnchored = right >= (screenWidth * 0.87).toInt()
+        val clearlyRightShifted = leftMargin > rightMargin + (screenWidth * 0.07).toInt()
+        return rightAnchored && clearlyRightShifted
     }
 
     private fun isOutgoingNode(
-        node: AccessibilityNodeInfo,
-        textRect: Rect,
+        node: ChatNode,
+        textRect: NodeBounds,
         screenWidth: Int,
         screenHeight: Int
     ): Boolean {
-        var cur: AccessibilityNodeInfo? = node
+        var cur: ChatNode? = node
         var depth = 0
         while (cur != null && depth < 4) {
-            val cls = cur.className?.toString().orEmpty()
+            val cls = cur.className
             if (cls.contains("RecyclerView") || cls.contains("ListView")) break
-            val curRect = Rect()
-            cur.getBoundsInScreen(curRect)
-            if (curRect.height() > (screenHeight * 0.55).toInt()) break
+            val curRect = cur.bounds
+            if (curRect.height > (screenHeight * 0.55).toInt()) break
 
-            val hasStatus = !cur.findAccessibilityNodeInfosByViewId("com.whatsapp:id/status").isNullOrEmpty() ||
-                !cur.findAccessibilityNodeInfosByViewId("com.whatsapp.w4b:id/status").isNullOrEmpty()
+            val hasStatus = cur.findByViewId("com.whatsapp:id/status").isNotEmpty() ||
+                cur.findByViewId("com.whatsapp.w4b:id/status").isNotEmpty()
             if (hasStatus) return true
 
-            if (curRect.width() > 0 && curRect.width() < (screenWidth * 0.92).toInt()) {
+            if (curRect.width > 0 && curRect.width < (screenWidth * 0.90).toInt()) {
                 if (isOutgoingBounds(curRect.left, curRect.right, screenWidth)) return true
             }
             cur = cur.parent
@@ -433,24 +576,37 @@ object WhatsAppNodeHelper {
         screenWidth: Int,
         limit: Int = 4,
         packageName: String? = null
-    ): List<TappedMessage> {
+    ): List<TappedMessage> = findVisibleIncomingMessagesNode(
+        root = root?.let { AndroidChatNode(it) },
+        screenHeight = screenHeight,
+        screenWidth = screenWidth,
+        limit = limit,
+        packageName = packageName
+    ).map { it.toTappedMessage() }
+
+    internal fun findVisibleIncomingMessagesNode(
+        root: ChatNode?,
+        screenHeight: Int,
+        screenWidth: Int,
+        limit: Int = 4,
+        packageName: String? = null
+    ): List<NodeTappedMessage> {
         if (root == null) return emptyList()
         val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth, packageName)
         val isTg = isTelegramPackage(packageName)
         val seen = LinkedHashSet<String>()
-        val incoming = mutableListOf<TappedMessage>()
+        val incoming = mutableListOf<NodeTappedMessage>()
 
         collectNodes(root, 1200) { node ->
-            val cls = node.className?.toString().orEmpty()
-            if (cls.contains("TextView") && !isNonMessageViewId(node.viewIdResourceName)) {
-                val cleaned = cleanMessageCandidate(node.text?.toString())
+            val cls = node.className
+            if (cls.contains("TextView") && !isNonMessageViewId(node.viewId)) {
+                val cleaned = cleanMessageCandidate(node.text ?: node.contentDescription)
                 if (cleaned != null) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    if (rect.bottom >= minTop && rect.top <= maxBottom && rect.height() > 6) {
+                    val rect = node.bounds
+                    if (rect.bottom >= minTop && rect.top <= maxBottom && rect.height > 6) {
                         val isMe = isOutgoingNode(node, rect, screenWidth, screenHeight)
                         if (!isMe && seen.add(cleaned)) {
-                            incoming.add(TappedMessage(cleaned, rect, isOutgoing = false))
+                            incoming.add(NodeTappedMessage(cleaned, rect, isOutgoing = false))
                         }
                     }
                 }
@@ -470,9 +626,26 @@ object WhatsAppNodeHelper {
         screenHeight: Int,
         screenWidth: Int,
         packageName: String? = null
-    ): TappedMessage? {
-        return findVisibleIncomingMessages(root, screenHeight, screenWidth, limit = 1, packageName = packageName).lastOrNull()
-    }
+    ): TappedMessage? = findVisibleIncomingMessages(
+        root = root,
+        screenHeight = screenHeight,
+        screenWidth = screenWidth,
+        limit = 1,
+        packageName = packageName
+    ).lastOrNull()
+
+    internal fun findLatestIncomingMessageNode(
+        root: ChatNode?,
+        screenHeight: Int,
+        screenWidth: Int,
+        packageName: String? = null
+    ): NodeTappedMessage? = findVisibleIncomingMessagesNode(
+        root = root,
+        screenHeight = screenHeight,
+        screenWidth = screenWidth,
+        limit = 1,
+        packageName = packageName
+    ).lastOrNull()
 
     fun formatSelectedMessages(messages: List<TappedMessage>): String {
         val clean = messages
@@ -527,6 +700,20 @@ object WhatsAppNodeHelper {
         screenWidth: Int,
         limit: Int = 6,
         packageName: String? = null
+    ): List<ChatTurn> = scrapeVisibleChatContextNode(
+        root = root?.let { AndroidChatNode(it) },
+        screenHeight = screenHeight,
+        screenWidth = screenWidth,
+        limit = limit,
+        packageName = packageName
+    )
+
+    internal fun scrapeVisibleChatContextNode(
+        root: ChatNode?,
+        screenHeight: Int,
+        screenWidth: Int,
+        limit: Int = 6,
+        packageName: String? = null
     ): List<ChatTurn> {
         if (root == null) return emptyList()
         val (minTop, maxBottom) = getMessageAreaBounds(root, screenHeight, screenWidth, packageName)
@@ -534,13 +721,12 @@ object WhatsAppNodeHelper {
         val items = mutableListOf<Pair<Int, ChatTurn>>()
 
         collectNodes(root, 1200) { node ->
-            val cls = node.className?.toString().orEmpty()
-            if (cls.contains("TextView") && !isNonMessageViewId(node.viewIdResourceName)) {
-                val cleaned = cleanMessageCandidate(node.text?.toString())
+            val cls = node.className
+            if (cls.contains("TextView") && !isNonMessageViewId(node.viewId)) {
+                val cleaned = cleanMessageCandidate(node.text ?: node.contentDescription)
                 if (cleaned != null) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    if (rect.bottom >= minTop && rect.top <= maxBottom && rect.height() > 6) {
+                    val rect = node.bounds
+                    if (rect.bottom >= minTop && rect.top <= maxBottom && rect.height > 6) {
                         val isMe = isOutgoingNode(node, rect, screenWidth, screenHeight)
                         items.add(rect.top to ChatTurn(senderMe = isMe, text = cleaned.take(500)))
                     }
@@ -575,22 +761,23 @@ object WhatsAppNodeHelper {
     }
 
     private fun findMessageTextInside(
-        container: AccessibilityNodeInfo,
+        container: ChatNode,
         minTop: Int,
         maxBottom: Int,
         screenWidth: Int,
         screenHeight: Int
-    ): TappedMessage? {
-        val list = mutableListOf<TappedMessage>()
+    ): NodeTappedMessage? {
+        val list = mutableListOf<NodeTappedMessage>()
         collectNodes(container, 120) { node ->
-            if (node.className?.toString()?.contains("TextView") == true && !isNonMessageViewId(node.viewIdResourceName)) {
-                val cleaned = cleanMessageCandidate(node.text?.toString())
+            if (node.className.contains("TextView") && !isNonMessageViewId(node.viewId)) {
+                val raw = node.text?.takeIf { it.isNotBlank() }
+                    ?: node.contentDescription?.takeIf { it.isNotBlank() }
+                val cleaned = cleanMessageCandidate(raw)
                 if (cleaned != null) {
-                    val r = Rect()
-                    node.getBoundsInScreen(r)
-                    if (r.bottom >= minTop && r.top <= maxBottom && r.height() > 6) {
+                    val r = node.bounds
+                    if (r.bottom >= minTop && r.top <= maxBottom && r.height > 6) {
                         val outgoing = isOutgoingNode(node, r, screenWidth, screenHeight)
-                        list.add(TappedMessage(cleaned, r, isOutgoing = outgoing))
+                        list.add(NodeTappedMessage(cleaned, r, isOutgoing = outgoing))
                     }
                 }
             }
@@ -603,6 +790,8 @@ object WhatsAppNodeHelper {
         val id = viewId.lowercase()
         return id.endsWith(":id/date") ||
             id.endsWith(":id/status") ||
+            id.endsWith(":id/timestamp") ||
+            id.endsWith(":id/message_timestamp") ||
             id.endsWith(":id/quoted_title") ||
             id.endsWith(":id/quoted_name") ||
             id.endsWith(":id/quoted_text") ||
@@ -611,7 +800,12 @@ object WhatsAppNodeHelper {
             id.endsWith(":id/conversation_contact_name") ||
             id.endsWith(":id/conversation_contact_status") ||
             id.endsWith(":id/action_bar_title") ||
-            id.endsWith(":id/entry")
+            id.endsWith(":id/entry") ||
+            id.endsWith(":id/row_thread_composer_edittext") ||
+            id.endsWith(":id/direct_thread_composer_edittext") ||
+            id.endsWith(":id/compose_message_text") ||
+            id.endsWith(":id/message_edit_text") ||
+            id.endsWith(":id/send_text")
     }
 
     private fun cleanMessageCandidate(raw: String?): String? {
@@ -623,8 +817,8 @@ object WhatsAppNodeHelper {
         return t
     }
 
-    private fun collectNodes(root: AccessibilityNodeInfo, maxNodes: Int, visitor: (AccessibilityNodeInfo) -> Unit) {
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
+    private fun collectNodes(root: ChatNode, maxNodes: Int, visitor: (ChatNode) -> Unit) {
+        val queue = ArrayDeque<ChatNode>()
         queue.add(root)
         var visited = 0
         while (queue.isNotEmpty() && visited < maxNodes) {
@@ -632,7 +826,7 @@ object WhatsAppNodeHelper {
             visited++
             visitor(cur)
             for (i in 0 until cur.childCount) {
-                cur.getChild(i)?.let { queue.add(it) }
+                cur.childAt(i)?.let { queue.add(it) }
             }
         }
     }

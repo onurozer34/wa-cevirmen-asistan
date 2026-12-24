@@ -510,7 +510,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="14dp"
                 android:gravity="center"
-                android:text="Chat Translate • Sürüm 2.20"
+                android:text="Chat Translate • Sürüm 2.21"
                 android:textColor="#801A1A1A"
                 android:textSize="11.5sp" />
 

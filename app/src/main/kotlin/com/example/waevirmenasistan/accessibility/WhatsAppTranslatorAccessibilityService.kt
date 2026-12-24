@@ -8,9 +8,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -39,6 +41,8 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
     private var activeReplyTurkish: String = ""
 
     private var isSupportedChatForeground = false
+    private var isInsideChatScreen = false
+    private var lastContentCheckMs = 0L
     private var activeAppPackage: String? = null
     private var lastClipboardText = ""
     private var isMultiSelectTracking = false
@@ -54,6 +58,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 isSupportedChatForeground = false
+                isInsideChatScreen = false
                 activeAppPackage = null
                 overlay.hideAllOverlays()
             }
@@ -134,22 +139,24 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
         if (!settingsRepo.isAssistantActive()) {
             isSupportedChatForeground = false
+            isInsideChatScreen = false
             activeAppPackage = null
             overlay.hideAllOverlays()
             return
         }
 
         val eventType = event.eventType
-        // Avoid repeated cross-process Binder IPC traversals on noisy content-changed bursts when already active in chat
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
-            isSupportedChatForeground &&
-            !isMultiSelectTracking
-        ) {
-            return
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            val now = SystemClock.uptimeMillis()
+            if (!shouldProcessContentChange(isInsideChatScreen, isMultiSelectTracking, now, lastContentCheckMs)) {
+                return
+            }
+            lastContentCheckMs = now
         }
 
         if (keyguardManager.isKeyguardLocked) {
             isSupportedChatForeground = false
+            isInsideChatScreen = false
             activeAppPackage = null
             overlay.hideAllOverlays()
             return
@@ -158,21 +165,30 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         val found = findSupportedAppRoot()
         if (found == null) {
             isSupportedChatForeground = false
+            isInsideChatScreen = false
             activeAppPackage = null
             overlay.hideAllOverlays()
             return
         }
 
         val (pkg, chatRoot) = found
+        if (pkg != activeAppPackage) {
+            activeOriginalMessage = ""
+            clearSelectionTracking()
+            overlay.hideFloatTranslateButton()
+        }
         isSupportedChatForeground = true
         activeAppPackage = pkg
 
         val inChat = WhatsAppNodeHelper.isInChatScreen(chatRoot, screenHeight, screenWidth, pkg)
         if (!inChat) {
+            isInsideChatScreen = false
+            activeOriginalMessage = ""
             clearSelectionTracking()
             overlay.hideAllOverlays()
             return
         }
+        isInsideChatScreen = true
 
         val shouldCheckSelection = isMultiSelectTracking ||
             eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ||
@@ -192,6 +208,12 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             overlay.showLauncherPill()
         }
 
+        val eventText = event.text
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            ?.joinToString(" ")
+            ?.takeIf { it.isNotBlank() }
+            ?: event.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }
+
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 if (!isMultiSelectTracking) {
@@ -199,7 +221,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
                 }
             }
             AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
-                val tapped = WhatsAppNodeHelper.extractTappedMessage(event.source, chatRoot, screenHeight, screenWidth, pkg)
+                val tapped = WhatsAppNodeHelper.extractTappedMessage(event.source, chatRoot, screenHeight, screenWidth, pkg, eventText)
                 if (tapped != null && !tapped.isOutgoing) {
                     isMultiSelectTracking = true
                     selectedIncomingBubbles.clear()
@@ -209,7 +231,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
-                val tapped = WhatsAppNodeHelper.extractTappedMessage(event.source, chatRoot, screenHeight, screenWidth, pkg)
+                val tapped = WhatsAppNodeHelper.extractTappedMessage(event.source, chatRoot, screenHeight, screenWidth, pkg, eventText)
                 if (tapped != null) {
                     if (selectionModeNow || isMultiSelectTracking) {
                         if (!tapped.isOutgoing) {
@@ -260,20 +282,32 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         val appWindows = activeWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
 
         if (appWindows.isNotEmpty()) {
-            val chatWin = appWindows.firstOrNull { win ->
-                val pkg = win.root?.packageName?.toString()
-                settingsRepo.isPackageEnabled(pkg)
-            } ?: return null
+            val enabledCandidates = appWindows.mapNotNull { win ->
+                val winRoot = win.root ?: return@mapNotNull null
+                val pkg = winRoot.packageName?.toString().orEmpty()
+                if (!settingsRepo.isPackageEnabled(pkg)) return@mapNotNull null
+                val bounds = Rect()
+                win.getBoundsInScreen(bounds)
+                val area = (bounds.width().coerceAtLeast(1).toLong()) * (bounds.height().coerceAtLeast(1).toLong())
+                val hasChat = WhatsAppNodeHelper.isInChatScreen(winRoot, screenHeight, screenWidth, pkg)
+                Triple(pkg, winRoot, (if (hasChat) 1L else 0L) to area)
+            }
 
-            val otherActive = appWindows.any { win ->
+            if (enabledCandidates.isEmpty()) return null
+
+            val otherFocused = appWindows.any { win ->
                 val pkg = win.root?.packageName?.toString()
                 !settingsRepo.isPackageEnabled(pkg) && (win.isActive || win.isFocused)
             }
-            if (otherActive) return null
+            if (otherFocused) return null
 
-            val winRoot = chatWin.root ?: return null
-            val winPkg = winRoot.packageName?.toString().orEmpty()
-            return winPkg to winRoot
+            // Prefer the window that actually contains the chat compose box, then largest area
+            // (prevents Telegram tap popups from stealing root from the main chat window)
+            val best = enabledCandidates.maxWithOrNull(
+                compareBy<Triple<String, AccessibilityNodeInfo, Pair<Long, Long>>> { it.third.first }
+                    .thenBy { it.third.second }
+            ) ?: return null
+            return best.first to best.second
         }
 
         return if (activeRoot != null && settingsRepo.isPackageEnabled(activeRootPkg)) {
@@ -340,6 +374,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         settingsRepo.saveAssistantActive(false)
         clearSelectionTracking()
         isSupportedChatForeground = false
+        isInsideChatScreen = false
         activeAppPackage = null
         overlay.hideAllOverlays()
     }
@@ -356,7 +391,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             }
         }
         val latest = WhatsAppNodeHelper.findLatestIncomingMessage(chatRoot, screenHeight, screenWidth, pkg)
-        if (latest != null && activeOriginalMessage.isBlank()) {
+        if (latest != null && latest.text != activeOriginalMessage) {
             handleTranslate(latest.text, latest.bounds)
         } else {
             overlay.openOrUpdateTopPanel()
@@ -534,6 +569,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         isSupportedChatForeground = false
+        isInsideChatScreen = false
         activeAppPackage = null
         overlay.hideAllOverlays()
     }
@@ -542,6 +578,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
         super.onDestroy()
         if (instance === this) instance = null
         isSupportedChatForeground = false
+        isInsideChatScreen = false
         activeAppPackage = null
         runCatching { unregisterReceiver(screenOffReceiver) }
         runCatching { clipboardManager.removePrimaryClipChangedListener(clipboardListener) }
@@ -552,6 +589,17 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         private var instance: WhatsAppTranslatorAccessibilityService? = null
+
+        internal fun shouldProcessContentChange(
+            isInsideChat: Boolean,
+            isMultiSelect: Boolean,
+            nowMs: Long,
+            lastCheckMs: Long
+        ): Boolean {
+            if (isMultiSelect) return true
+            val minInterval = if (isInsideChat) 700L else 250L
+            return (nowMs - lastCheckMs) >= minInterval
+        }
 
         fun isEnabled(context: Context): Boolean {
             if (instance != null) return true
@@ -567,6 +615,7 @@ class WhatsAppTranslatorAccessibilityService : AccessibilityService() {
             if (!active) {
                 instance?.let { svc ->
                     svc.isSupportedChatForeground = false
+                    svc.isInsideChatScreen = false
                     svc.activeAppPackage = null
                     svc.mainHandler.post { svc.overlay.hideAllOverlays() }
                 }
